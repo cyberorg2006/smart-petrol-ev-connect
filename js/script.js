@@ -137,6 +137,32 @@ function initStationDiscovery() {
 
     if (!section || !mapElement || !statusElement || !resultsElement || !stationGrid || !stationFeedStatus) return;
 
+    let scrollTriggerRefreshScheduled = false;
+    const scheduleScrollTriggerRefresh = () => {
+        if (scrollTriggerRefreshScheduled
+            || typeof ScrollTrigger === "undefined"
+            || typeof ScrollTrigger.refresh !== "function") {
+            return;
+        }
+
+        scrollTriggerRefreshScheduled = true;
+        window.setTimeout(() => {
+            window.requestAnimationFrame(() => {
+                window.requestAnimationFrame(() => {
+                    const root = document.documentElement;
+                    const previousScrollBehavior = root.style.scrollBehavior;
+                    root.style.scrollBehavior = "auto";
+                    try {
+                        ScrollTrigger.refresh();
+                    } finally {
+                        root.style.scrollBehavior = previousScrollBehavior;
+                        scrollTriggerRefreshScheduled = false;
+                    }
+                });
+            });
+        }, 100);
+    };
+
     if ("IntersectionObserver" in window) {
         const observer = new IntersectionObserver((entries) => {
             if (entries.some((entry) => entry.isIntersecting)) {
@@ -1702,6 +1728,7 @@ function initStationDiscovery() {
 
     const renderResults = () => {
         if (!hasStationResponse) return;
+        scheduleScrollTriggerRefresh();
         const previousPositions = new Map();
         [stationGrid, resultsElement].forEach((list) => {
             Array.from(list.children).forEach((item) => {
@@ -3878,7 +3905,7 @@ function initCinematicVehicleExperience() {
     const animatedWheels = [];
     const loader = new THREE.GLTFLoader();
     loader.load(
-        "assets/models/car.glb",
+        "assets/models/car.optimized.glb",
         (gltf) => {
             const model = gltf.scene;
             const bounds = new THREE.Box3().setFromObject(model);
@@ -4029,7 +4056,7 @@ function initCinematicVehicleExperience() {
         },
         undefined,
         (error) => {
-            console.error("Unable to load assets/models/car.glb:", error);
+            console.error("Unable to load assets/models/car.optimized.glb:", error);
             showLoadingError("The 3D vehicle could not be loaded. Please reload the page.");
         }
     );
@@ -4045,7 +4072,7 @@ function initCinematicVehicleExperience() {
 
     if (stationStatus) stationStatus.textContent = "Loading petrol station model...";
     loader.load(
-        "assets/models/energy-station.glb",
+        "assets/models/energy-station.scene-optimized.glb",
         (gltf) => {
             const model = gltf.scene;
             const bounds = new THREE.Box3().setFromObject(model);
@@ -4079,7 +4106,7 @@ function initCinematicVehicleExperience() {
         },
         undefined,
         (error) => {
-            console.error("Unable to load assets/models/energy-station.glb:", error);
+            console.error("Unable to load assets/models/energy-station.scene-optimized.glb:", error);
             showStationError("The petrol station model could not be loaded. Please reload the page.");
         }
     );
