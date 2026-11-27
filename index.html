@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Petrol & EV Connect | One Destination. Every Energy.</title>
+    <!-- Google Fonts for modern automotive typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+    <link rel="stylesheet" href="css/style.css?v=station-analytics-1">
+</head>
+
+<body class="dark-theme">
+
+    <!-- Top Navigation Bar -->
+    <header class="navbar-wrapper">
+        <div class="nav-container">
+            <a href="#hero" class="brand-logo">
+                <span class="logo-mark">
+                    <span class="dot petrol-dot"></span>
+                    <span class="dot ev-dot"></span>
+                </span>
+                <span class="logo-text">SMART CONNECT<span class="sub-brand">PETROL &bull; EV</span></span>
+            </a>
+
+            <!-- Navigation Links -->
+            <nav class="nav-menu" id="nav-menu">
+                <ul class="nav-list">
+                    <li><a href="#hero" class="nav-link active">Overview</a></li>
+                    <li><a href="#stations" class="nav-link">Stations</a></li>
+                    <li><a href="#network" class="nav-link">Energy Network</a></li>
+                    <li><a href="#services" class="nav-link">Nearby Map</a></li>
+                    <li><a href="#how-it-works" class="nav-link">How It Works</a></li>
+                    <li><a href="#about-project" class="nav-link">About Project</a></li>
+                </ul>
+            </nav>
+
+            <!-- Navigation CTA -->
+            <div class="nav-actions">
+                <a href="#services" class="btn btn-nav">Find Fuel & Power</a>
+                <button class="menu-toggle" id="menu-toggle" aria-label="Toggle Navigation">
+                    <span></span>
+                    <span></span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Shared persistent Three.js background -->
+    <div class="hero-3d-wrapper">
+        <div id="three-scene-container" class="three-scene-container"
+            aria-label="Interactive 3D car, petrol station, and EV charging scene">
+            <div class="scene-ambient-glow"></div>
+            <div class="scene-hud-overlay">
+                <div class="hud-tag top-left">
+                    <span class="hud-indicator active"></span>
+                    <span>3D TELEMETRY // ACTIVE</span>
+                </div>
+                <div class="hud-tag bottom-right">
+                    <span>COORDINATES: AUTO-SYNC</span>
+                </div>
+            </div>
+            <div class="station-model-status" role="status" aria-live="polite"></div>
+        </div>
+    </div>
+
+    <!-- Hero Section -->
+    <section id="hero" class="hero-section">
+        <!-- Subtle Animated Background Glows -->
+        <div class="hero-bg-glow glow-petrol" aria-hidden="true"></div>
+        <div class="hero-bg-glow glow-ev" aria-hidden="true"></div>
+
+        <div class="hero-container">
+            <!-- Hero Content -->
+            <div class="hero-content">
+                <div class="energy-badge">
+                    <span class="badge-item petrol-badge-text">PETROL</span>
+                    <span class="badge-divider">+</span>
+                    <span class="badge-item ev-badge-text">EV HYPERCHARGE</span>
+                </div>
+
+                <h1 class="hero-title">
+                    <span class="title-line title-white">ONE DESTINATION.</span>
+                    <span class="title-line title-gradient">EVERY ENERGY.</span>
+                </h1>
+
+                <p class="hero-subtitle">
+                    Discover nearby petrol pumps and EV charging stations through one simple, intelligent mobility
+                    platform.
+                </p>
+
+                <div class="hero-cta-group">
+                    <a href="#stations" class="btn btn-primary" id="explore-btn">
+                        <span>Explore Stations</span>
+                        <svg class="btn-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </a>
+                    <a href="#network" class="btn btn-secondary">
+                        <span>Network Coverage</span>
+                    </a>
+                </div>
+
+                <!-- Quick Metrics Bar -->
+                <div class="hero-metrics">
+                    <div class="metric-card">
+                        <span class="metric-value petrol-val">10 km</span>
+                        <span class="metric-label">Nearby Search Radius</span>
+                    </div>
+                    <div class="metric-divider"></div>
+                    <div class="metric-card">
+                        <span class="metric-value ev-val">2</span>
+                        <span class="metric-label">Station Categories</span>
+                    </div>
+                    <div class="metric-divider"></div>
+                    <div class="metric-card">
+                        <span class="metric-value">OSM</span>
+                        <span class="metric-label">Open Map Data</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Scroll-Down Indicator -->
+        <a href="#stations" class="scroll-indicator" aria-label="Scroll down to view stations">
+            <span class="scroll-track">
+                <span class="scroll-thumb"></span>
+            </span>
+            <span class="scroll-text">EXPLORE</span>
+        </a>
+    </section>
+
+    <!-- Live Stations Section -->
+    <section id="stations" class="section stations-section">
+        <div class="container">
+            <div class="section-header">
+                <span class="section-eyebrow">INTELLIGENT STATION FINDER</span>
+                <h2 class="section-title">Mapped Stations Near You</h2>
+                <p class="section-description">
+                    Browse petrol and EV locations listed in OpenStreetMap. Names and address details depend on the map data available for each location.
+                </p>
+            </div>
+
+            <div class="station-feed-controls">
+                <div class="filter-bar" role="group" aria-label="Filter mapped stations">
+                    <button class="filter-pill active" type="button" data-filter="all" aria-pressed="true">All Stations</button>
+                    <button class="filter-pill" type="button" data-filter="petrol" aria-pressed="false">
+                        <span class="pill-dot petrol-dot"></span> Petrol Pumps
+                    </button>
+                    <button class="filter-pill" type="button" data-filter="ev" aria-pressed="false">
+                        <span class="pill-dot ev-dot"></span> EV Charging
+                    </button>
+                </div>
+                <label class="station-sort-control" for="station-sort">
+                    Sort by
+                    <select id="station-sort" name="station-sort">
+                        <option value="nearest">Nearest first</option>
+                        <option value="farthest">Farthest first</option>
+                    </select>
+                </label>
+            </div>
+
+            <p class="station-feed-status" id="station-feed-status" role="status" aria-live="polite">
+                Use your location or search a Bengaluru locality to load OpenStreetMap results.
+            </p>
+            <div class="stations-grid" id="stations-grid" aria-live="polite"></div>
+            <a class="station-feed-search-link" href="#services">
+                Choose a location to get started <span aria-hidden="true">&darr;</span>
+            </a>
+        </div>
+    </section>
+
+    <!-- Energy Network Section -->
+    <section id="network" class="section network-section">
+        <div class="container">
+            <div class="dual-energy-showcase">
+                <div class="energy-column petrol-column">
+                    <div class="column-tag">CONVENTIONAL POWER</div>
+                    <h3 class="column-title">Smart Fueling</h3>
+                    <p class="column-desc">
+                        Find petrol locations mapped by OpenStreetMap and compare their distance from your selected search point.
+                    </p>
+                    <ul class="column-list">
+                        <li>Search by current location or place name</li>
+                        <li>Filter mapped petrol stations</li>
+                        <li>Open station coordinates for navigation</li>
+                    </ul>
+                </div>
+
+                <div class="column-divider-vert">
+                    <span class="vert-glow"></span>
+                </div>
+
+                <div class="energy-column ev-column">
+                    <div class="column-tag">NEXT GENERATION</div>
+                    <h3 class="column-title">Electric Mobility</h3>
+                    <p class="column-desc">
+                        Explore EV charging locations recorded in OpenStreetMap. Charger specifications are shown only when available in map data.
+                    </p>
+                    <ul class="column-list">
+                        <li>Filter mapped EV charging stations</li>
+                        <li>Review available location details</li>
+                        <li>Get a route to the selected coordinates</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="ev-experience">
+                <article class="ev-station-info" aria-label="EV charging station information">
+                    <div class="ev-stage-copy" aria-live="polite">
+                        <span class="ev-stage-index" data-ev-stage-index>EV NETWORK / 01</span>
+                        <h2 class="ev-stage-title" data-ev-stage-title>Station overview</h2>
+                        <p class="ev-stage-description" data-ev-stage-description>
+                            A wide view of the electric charging environment.
+                        </p>
+                    </div>
+                    <p class="ev-scene-note">
+                        Illustrative 3D environment — station availability and specifications are not simulated.
+                    </p>
+                    <a class="ev-directions-link" href="#services">
+                        Explore mapped stations
+                        <span aria-hidden="true">&rarr;</span>
+                    </a>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <!-- Nearby station discovery -->
+    <section id="services" class="section discovery-section" aria-labelledby="discovery-title">
+        <div class="container">
+            <header class="section-header">
+                <span class="section-eyebrow">OPENSTREETMAP DISCOVERY</span>
+                <h2 class="section-title" id="discovery-title">Find energy nearby</h2>
+                <p class="section-description">
+                    Search mapped petrol stations and EV chargers. Details come from OpenStreetMap and may be incomplete.
+                    Fuel prices, stock and charger availability are not provided.
+                </p>
+            </header>
+
+            <div class="discovery-layout">
+                <aside class="discovery-panel" aria-label="Station search and results">
+                    <div class="discovery-panel-heading">
+                        <span class="discovery-kicker">YOUR SEARCH</span>
+                        <p class="discovery-location-note">
+                            Results are limited to Bengaluru and the selected locality's mapped OpenStreetMap extent.
+                        </p>
+                    </div>
+
+                    <section class="route-planner" aria-labelledby="route-planner-title">
+                        <div class="route-planner-heading">
+                            <span class="discovery-kicker">PLAN A JOURNEY</span>
+                            <h3 id="route-planner-title">Smart Route Planner</h3>
+                            <p>Find mapped stations within 500 m of a Bengaluru driving route.</p>
+                        </div>
+                        <form class="route-planner-form" id="route-planner-form">
+                            <div class="route-planner-field">
+                                <label for="route-start-input">Starting point</label>
+                                <input id="route-start-input" name="route-start" type="search"
+                                    placeholder="e.g. BTM Layout" autocomplete="off"
+                                    list="bengaluru-localities" required disabled>
+                            </div>
+                            <div class="route-planner-field">
+                                <label for="route-destination-input">Destination</label>
+                                <input id="route-destination-input" name="route-destination" type="search"
+                                    placeholder="e.g. Whitefield" autocomplete="off"
+                                    list="bengaluru-localities" required disabled>
+                            </div>
+                            <button class="route-plan-submit" id="route-plan-submit" type="submit" disabled>
+                                Plan Bengaluru route
+                            </button>
+                        </form>
+                        <p class="route-planner-note">
+                            Route geometry by OSRM; station locations from OpenStreetMap. Public services may limit requests.
+                        </p>
+                        <p class="route-planner-status" id="route-planner-status" role="status" aria-live="polite">
+                            Enter two Bengaluru localities to begin.
+                        </p>
+                        <div class="route-filter-group" id="route-filter-group" role="group"
+                            aria-label="Filter stations along route">
+                            <button class="discovery-filter is-active" type="button" data-route-filter="all"
+                                aria-pressed="true">All stations</button>
+                            <button class="discovery-filter" type="button" data-route-filter="petrol"
+                                aria-pressed="false">Petrol</button>
+                            <button class="discovery-filter" type="button" data-route-filter="ev"
+                                aria-pressed="false">EV</button>
+                        </div>
+                        <div class="route-results-heading">
+                            <h4>Stations along route</h4>
+                            <span class="discovery-result-count" id="route-result-count">0</span>
+                        </div>
+                        <ul class="route-station-results" id="route-station-results"
+                            aria-label="Stations near planned route"></ul>
+                    </section>
+
+                    <button class="discovery-location-button" id="discovery-locate" type="button" disabled>
+                        <span class="discovery-location-icon" aria-hidden="true">◎</span>
+                        <span>Use my location</span>
+                    </button>
+
+                    <label class="discovery-locality-label" for="discovery-locality-select">Explore a Bengaluru locality</label>
+                    <select class="discovery-locality-select" id="discovery-locality-select" disabled>
+                        <option value="">Select a locality</option>
+                        <option value="BTM Layout">BTM Layout</option>
+                        <option value="JP Nagar">JP Nagar</option>
+                        <option value="Jayanagar">Jayanagar</option>
+                        <option value="Koramangala">Koramangala</option>
+                        <option value="HSR Layout">HSR Layout</option>
+                        <option value="Indiranagar">Indiranagar</option>
+                        <option value="Whitefield">Whitefield</option>
+                        <option value="Electronic City">Electronic City</option>
+                        <option value="Marathahalli">Marathahalli</option>
+                        <option value="Hebbal">Hebbal</option>
+                    </select>
+
+                    <form class="discovery-search-form" id="discovery-location-form" role="search">
+                        <label for="discovery-location-input">Or search a Bengaluru locality</label>
+                        <div class="discovery-search-row">
+                            <input id="discovery-location-input" name="location" type="search"
+                                placeholder="e.g. BTM Layout or Whitefield" autocomplete="off"
+                                list="bengaluru-localities" required disabled>
+                            <datalist id="bengaluru-localities">
+                                <option value="BTM Layout"></option>
+                                <option value="JP Nagar"></option>
+                                <option value="Jayanagar"></option>
+                                <option value="Koramangala"></option>
+                                <option value="HSR Layout"></option>
+                                <option value="Indiranagar"></option>
+                                <option value="Whitefield"></option>
+                                <option value="Electronic City"></option>
+                                <option value="Hebbal"></option>
+                                <option value="Yelahanka"></option>
+                                <option value="Marathahalli"></option>
+                            </datalist>
+                            <button class="discovery-search-submit" type="submit" aria-label="Search location" disabled>
+                                <span aria-hidden="true">&rarr;</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="discovery-filter-group" role="group" aria-label="Filter station results">
+                        <button class="discovery-filter is-active" type="button" data-discovery-filter="all"
+                            aria-pressed="true">All stations</button>
+                        <button class="discovery-filter" type="button" data-discovery-filter="petrol"
+                            aria-pressed="false">
+                            <span class="discovery-legend-dot petrol-marker"></span>Petrol pumps
+                        </button>
+                        <button class="discovery-filter" type="button" data-discovery-filter="ev"
+                            aria-pressed="false">
+                            <span class="discovery-legend-dot ev-marker"></span>EV charging stations
+                        </button>
+                    </div>
+
+                    <div class="discovery-category-counts" id="discovery-category-counts" aria-label="Mapped station counts" hidden>
+                        <span class="discovery-category-count petrol-count">
+                            Petrol <strong id="discovery-petrol-count">0</strong>
+                        </span>
+                        <span class="discovery-category-count ev-count">
+                            EV <strong id="discovery-ev-count">0</strong>
+                        </span>
+                    </div>
+
+                    <div class="discovery-results-heading">
+                        <h3>Nearby stations</h3>
+                        <span class="discovery-result-count" id="discovery-result-count">0</span>
+                    </div>
+                    <label class="discovery-sort-control" for="discovery-sort">
+                        Sort by
+                        <select id="discovery-sort" name="discovery-sort">
+                            <option value="nearest">Nearest first</option>
+                            <option value="farthest">Farthest first</option>
+                        </select>
+                    </label>
+                    <p class="discovery-status" id="discovery-status" role="status" aria-live="polite">
+                        Allow location access or search for a place to begin.
+                    </p>
+                    <button class="discovery-retry" id="discovery-retry" type="button" hidden>
+                        Retry station search
+                    </button>
+                    <ul class="discovery-results" id="discovery-results" aria-label="Nearby stations"></ul>
+                </aside>
+
+                <div class="discovery-map-card">
+                    <div class="discovery-map-toolbar">
+                        <div class="discovery-map-legend" aria-label="Map legend">
+                            <span><i class="discovery-legend-dot petrol-marker"></i>Petrol</span>
+                            <span><i class="discovery-legend-dot ev-marker"></i>EV charging</span>
+                            <span><i class="discovery-legend-dot route-legend-marker"></i>Planned route</span>
+                        </div>
+                        <div class="discovery-map-toolbar-actions">
+                            <div class="discovery-map-view-switch" role="group" aria-label="Station map view">
+                                <button class="discovery-map-view-button is-active" type="button"
+                                    data-station-map-view="markers" aria-pressed="true">Map</button>
+                                <button class="discovery-map-view-button" type="button"
+                                    data-station-map-view="heatmap" aria-pressed="false">Heatmap</button>
+                            </div>
+                            <button class="discovery-area-button" id="discovery-search-area" type="button" disabled>
+                                Search this area
+                            </button>
+                        </div>
+                    </div>
+                    <section class="station-heatmap-controls" id="station-heatmap-controls"
+                        aria-label="Station density heatmap controls" hidden>
+                        <div class="station-heatmap-filter-group" role="group" aria-label="Filter heatmap stations">
+                            <span class="station-heatmap-filter-label">Show</span>
+                            <button class="station-heatmap-filter is-active" type="button"
+                                data-heatmap-filter="all" aria-pressed="true">All</button>
+                            <button class="station-heatmap-filter" type="button"
+                                data-heatmap-filter="petrol" aria-pressed="false">Petrol</button>
+                            <button class="station-heatmap-filter" type="button"
+                                data-heatmap-filter="ev" aria-pressed="false">EV</button>
+                        </div>
+                        <div class="station-heatmap-legend" aria-label="Heatmap density legend">
+                            <span class="station-heatmap-legend-title">Density</span>
+                            <div class="station-heatmap-intensity">
+                                <span>Lower</span>
+                                <span class="station-heatmap-intensity-bars" aria-hidden="true">
+                                    <i class="petrol"></i>
+                                    <i class="ev"></i>
+                                </span>
+                                <span>Higher</span>
+                            </div>
+                            <div class="station-heatmap-category-legend">
+                                <span><i class="petrol"></i>Petrol (orange)</span>
+                                <span><i class="ev"></i>EV (green)</span>
+                            </div>
+                        </div>
+                        <p class="station-heatmap-disclaimer" id="station-heatmap-status" role="status"
+                            aria-live="polite">
+                            Heatmap intensity is based on currently retrieved OpenStreetMap stations only, not
+                            complete or official city-wide statistics.
+                        </p>
+                    </section>
+                    <section class="station-data-transparency" aria-label="Station data transparency">
+                        <div class="station-data-transparency-copy">
+                            <p class="station-data-source">
+                                Data source:
+                                <a href="https://www.openstreetmap.org/copyright" target="_blank"
+                                    rel="noopener noreferrer">OpenStreetMap contributors</a>
+                            </p>
+                            <p class="station-data-updated" id="station-data-last-updated">
+                                Last successful update: Not fetched in this session.
+                            </p>
+                            <p class="station-data-freshness" id="station-data-freshness"
+                                role="status" aria-live="polite">
+                                Station data has not been fetched yet.
+                            </p>
+                            <p class="station-data-disclaimer">
+                                Station information may be incomplete or outdated. Results are restricted to Bengaluru.
+                            </p>
+                        </div>
+                        <button class="station-data-refresh" id="station-data-refresh" type="button" disabled>
+                            <span class="station-data-refresh-spinner" id="station-data-refresh-spinner"
+                                aria-hidden="true" hidden></span>
+                            <span id="station-data-refresh-label">Refresh stations</span>
+                        </button>
+                    </section>
+                    <div id="discovery-map" class="discovery-map"
+                        role="application" aria-label="Map of OpenStreetMap petrol and EV charging stations"></div>
+
+                    <!-- Interactive Station Details Panel Overlay -->
+                    <article class="discovery-station-details" id="discovery-station-details" hidden
+                        aria-live="polite" aria-labelledby="discovery-details-name">
+                        <div class="discovery-details-header">
+                            <div class="discovery-details-badges">
+                                <span class="discovery-details-kicker">SELECTED STATION</span>
+                                <span class="discovery-details-category" id="discovery-details-category">Petrol Pump</span>
+                            </div>
+                            <button class="discovery-details-close" id="discovery-details-close" type="button"
+                                aria-label="Close station details">&times;</button>
+                        </div>
+                        <h3 id="discovery-details-name" class="discovery-details-title"></h3>
+                        <div class="discovery-details-info">
+                            <div class="discovery-details-row">
+                                <svg class="discovery-details-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                                    <circle cx="12" cy="10" r="3"></circle>
+                                </svg>
+                                <p class="discovery-details-address" id="discovery-details-address"></p>
+                            </div>
+                            <div class="discovery-details-row">
+                                <svg class="discovery-details-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="10"></circle>
+                                    <polyline points="12 6 12 12 16 14"></polyline>
+                                </svg>
+                                <p class="discovery-details-distance" id="discovery-details-distance"></p>
+                            </div>
+                        </div>
+                        <div class="discovery-details-footer">
+                            <a class="discovery-details-directions" id="discovery-details-directions"
+                                target="_blank" rel="noopener noreferrer">
+                                <span>Get Directions</span>
+                                <svg class="discovery-details-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                    <polyline points="12 5 19 12 12 19"></polyline>
+                                </svg>
+                            </a>
+                            <button class="station-favorite-toggle discovery-details-favorite"
+                                id="discovery-details-favorite" type="button" data-favorite-toggle
+                                aria-label="Save station to favourites" aria-pressed="false" disabled></button>
+                            <button class="discovery-details-report-toggle" id="discovery-report-toggle"
+                                type="button" aria-expanded="false" aria-controls="station-report-modal">
+                                Report issue
+                            </button>
+                            <span class="discovery-details-source">OpenStreetMap verified</span>
+                        </div>
+                    </article>
+
+                    <p class="discovery-map-attribution">
+                        Map data &copy; <a href="https://www.openstreetmap.org/copyright"
+                            target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
+                    </p>
+                </div>
+            </div>
+
+            <section class="station-compare-panel" id="station-compare-panel" aria-labelledby="station-compare-title" hidden>
+                <header class="station-compare-header">
+                    <div>
+                        <span class="discovery-kicker">SIDE-BY-SIDE</span>
+                        <h3 id="station-compare-title">Compare Stations</h3>
+                    </div>
+                    <span class="station-compare-count" id="station-compare-count">0 of 3</span>
+                </header>
+                <p class="station-compare-feedback" id="station-compare-feedback" role="status" aria-live="polite"></p>
+                <p class="station-compare-note">
+                    Only OpenStreetMap-mapped name, type and address plus approximate distance are shown. Fuel prices,
+                    charging speeds, availability and ratings are not included in this comparison.
+                </p>
+                <div class="station-compare-grid" id="station-compare-grid"></div>
+            </section>
+
+            <section class="station-recommendations-panel" id="station-recommendations"
+                aria-labelledby="station-recommendations-title">
+                <header class="station-recommendations-header">
+                    <div>
+                        <span class="discovery-kicker">DISTANCE-BASED PICKS</span>
+                        <h3 id="station-recommendations-title">Recommended Stations</h3>
+                    </div>
+                    <div class="station-recommendations-filters" role="group"
+                        aria-label="Filter recommended stations">
+                        <button class="station-recommendation-filter is-active" type="button"
+                            data-recommendation-filter="all" aria-pressed="true">All</button>
+                        <button class="station-recommendation-filter" type="button"
+                            data-recommendation-filter="petrol" aria-pressed="false">Petrol</button>
+                        <button class="station-recommendation-filter" type="button"
+                            data-recommendation-filter="ev" aria-pressed="false">EV</button>
+                    </div>
+                </header>
+                <p class="station-recommendations-note">
+                    The 3 nearest mapped stations in each category, based on straight-line distance from your selected
+                    Bengaluru location. These are not sponsored or verified endorsements; road distance may differ.
+                </p>
+                <ul class="station-recommendations-list" id="station-recommendations-list"
+                    aria-label="Recommended petrol and EV stations" aria-live="polite"></ul>
+            </section>
+
+            <section class="station-analytics-panel" id="station-analytics"
+                aria-labelledby="station-analytics-title">
+                <header class="station-analytics-header">
+                    <div>
+                        <span class="discovery-kicker">OPENSTREETMAP RETRIEVED DATA</span>
+                        <h3 id="station-analytics-title">Bengaluru Station Analytics</h3>
+                    </div>
+                    <button class="station-analytics-refresh" id="station-analytics-refresh" type="button">
+                        Refresh analytics
+                    </button>
+                </header>
+                <p class="station-analytics-disclaimer">
+                    These figures describe OpenStreetMap results retrieved for the current search only. They are not
+                    official, complete, or city-wide station totals.
+                </p>
+                <p class="station-analytics-status" id="station-analytics-status" role="status" aria-live="polite">
+                    No station data has been retrieved yet. Search a Bengaluru locality to populate analytics.
+                </p>
+                <div class="station-analytics-metrics" aria-label="Current station data totals">
+                    <article class="station-analytics-metric petrol">
+                        <span>Petrol stations found</span>
+                        <strong id="station-analytics-petrol-total">—</strong>
+                    </article>
+                    <article class="station-analytics-metric ev">
+                        <span>EV charging stations found</span>
+                        <strong id="station-analytics-ev-total">—</strong>
+                    </article>
+                    <article class="station-analytics-metric">
+                        <span>Stations displayed on map</span>
+                        <strong id="station-analytics-map-total">—</strong>
+                    </article>
+                    <article class="station-analytics-metric saved">
+                        <span>Favourite stations saved</span>
+                        <strong id="station-analytics-favorites-total">0</strong>
+                    </article>
+                    <article class="station-analytics-metric recent">
+                        <span>Recently viewed stations</span>
+                        <strong id="station-analytics-recent-total">0</strong>
+                    </article>
+                </div>
+                <div class="station-analytics-charts">
+                    <article class="station-analytics-chart-card">
+                        <h4>Petrol vs EV distribution</h4>
+                        <p>Share of stations in the currently loaded dataset.</p>
+                        <div class="station-analytics-donut-layout">
+                            <div class="station-analytics-donut is-empty" id="station-analytics-donut"
+                                role="img" aria-label="Station category distribution not available">
+                                <div class="station-analytics-donut-center">
+                                    <strong id="station-analytics-donut-total">—</strong>
+                                    <span>stations found</span>
+                                </div>
+                            </div>
+                            <ul class="station-analytics-legend" aria-label="Station distribution legend">
+                                <li><span class="station-analytics-swatch petrol"></span>Petrol
+                                    <strong id="station-analytics-donut-petrol">—</strong>
+                                </li>
+                                <li><span class="station-analytics-swatch ev"></span>EV charging
+                                    <strong id="station-analytics-donut-ev">—</strong>
+                                </li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="station-analytics-chart-card">
+                        <h4>Current locality distribution</h4>
+                        <p id="station-analytics-area-label">No successful Bengaluru search yet.</p>
+                        <div class="station-analytics-area-rows">
+                            <div class="station-analytics-area-row">
+                                <div><span>Petrol</span><strong id="station-analytics-area-petrol">—</strong></div>
+                                <div class="station-analytics-bar-track">
+                                    <span class="petrol" id="station-analytics-area-petrol-bar"></span>
+                                </div>
+                            </div>
+                            <div class="station-analytics-area-row">
+                                <div><span>EV charging</span><strong id="station-analytics-area-ev">—</strong></div>
+                                <div class="station-analytics-bar-track">
+                                    <span class="ev" id="station-analytics-area-ev-bar"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <section class="station-favorites-panel" id="station-favorites-panel"
+                aria-labelledby="station-favorites-title">
+                <header class="station-favorites-header">
+                    <div>
+                        <span class="discovery-kicker">SAVED FOR LATER</span>
+                        <h3 id="station-favorites-title">Favourite Stations</h3>
+                    </div>
+                    <span class="station-favorites-count" id="station-favorites-count">0</span>
+                </header>
+                <p class="station-favorites-status" id="station-favorites-status" role="status"
+                    aria-live="polite">Checking saved favourites against the Bengaluru boundary...</p>
+                <ul class="station-favorites-list" id="station-favorites-list"
+                    aria-label="Favourite stations"></ul>
+            </section>
+
+            <section class="station-favorites-panel station-recent-panel" id="station-recent-panel"
+                aria-labelledby="station-recent-title">
+                <header class="station-favorites-header">
+                    <div>
+                        <span class="discovery-kicker">YOUR LAST STOPS</span>
+                        <h3 id="station-recent-title">Recently Viewed Stations</h3>
+                    </div>
+                    <div class="station-recent-header-actions">
+                        <span class="station-favorites-count station-recent-count"
+                            id="recently-viewed-count">0</span>
+                        <button class="station-recent-clear" id="recently-viewed-clear"
+                            type="button" disabled>Clear history</button>
+                    </div>
+                </header>
+                <p class="station-favorites-status station-recent-status" id="recently-viewed-status"
+                    role="status" aria-live="polite">Checking saved station history against Bengaluru...</p>
+                <ul class="station-favorites-list" id="recently-viewed-list"
+                    aria-label="Recently viewed stations"></ul>
+            </section>
+        </div>
+    </section>
+
+    <section class="section project-info-section" id="how-it-works" aria-labelledby="about-project-title">
+        <div class="container">
+            <header class="section-header">
+                <span class="section-eyebrow">BUILT FOR EVERY JOURNEY</span>
+                <h2 class="section-title" id="about-project-title">How it works</h2>
+                <p class="section-description">Four simple steps to explore nearby energy locations.</p>
+            </header>
+            <ol class="how-it-works-grid">
+                <li class="project-info-card">
+                    <span class="project-step">01</span>
+                    <h3>Choose a location</h3>
+                    <p>Use your current location or search a Bengaluru locality.</p>
+                </li>
+                <li class="project-info-card">
+                    <span class="project-step">02</span>
+                    <h3>Load mapped stations</h3>
+                    <p>Nearby petrol and EV station records are requested from OpenStreetMap.</p>
+                </li>
+                <li class="project-info-card">
+                    <span class="project-step">03</span>
+                    <h3>Filter and compare</h3>
+                    <p>Filter by energy type, compare up to three stations, and sort by distance.</p>
+                </li>
+                <li class="project-info-card">
+                    <span class="project-step">04</span>
+                    <h3>View and navigate</h3>
+                    <p>Select a result or map marker to review details and open directions.</p>
+                </li>
+            </ol>
+
+            <article class="about-project-card">
+                <div id="about-project">
+                    <span class="section-eyebrow">ABOUT THE PROJECT</span>
+                    <h2>One place to discover energy nearby</h2>
+                </div>
+                <div class="about-project-copy">
+                    <p><strong>Objective:</strong> make it easier for drivers to discover nearby petrol stations and EV chargers through a single, location-aware experience.</p>
+                    <p><strong>Features:</strong> manual place search, device geolocation, OpenStreetMap station discovery, category filters, distance sorting, marker details, and route links.</p>
+                    <p><strong>Technologies:</strong> HTML, CSS, JavaScript, Leaflet, OpenStreetMap (Nominatim and Overpass), Three.js, and GSAP.</p>
+                    <p class="project-data-note">Open map data may be incomplete or out of date. Station hours, fuel availability, pricing, and charger status are not verified by this project.</p>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <footer class="footer">
+        <div class="container footer-layout">
+            <div class="footer-brand">
+                <span class="logo-text">SMART CONNECT</span>
+                <p>Petrol and EV station discovery powered by OpenStreetMap data.</p>
+            </div>
+            <div class="footer-project">
+                <h2>Project team</h2>
+                <p>DAYANANDA SAGAR COLLEGE OF ENGINEERING</p>
+                <ul>
+                    <li>SUMANTH KUMAR C</li>
+                    <li>TEJAS YK</li>
+                    <li>P MANIKANATA</li>
+                    <li>CHIDANANDHA D G</li>
+                </ul>
+            </div>
+            <div class="footer-meta">
+                <p>SMART PETROL &amp; EV CONNECT</p>
+                <a href="#hero">Back to top &uarr;</a>
+            </div>
+        </div>
+    </footer>
+
+    <dialog class="station-report-modal" id="station-report-modal"
+        aria-labelledby="station-report-title">
+        <div class="station-report-modal-header">
+            <div>
+                <span class="discovery-kicker">STATION REPORT</span>
+                <h2 id="station-report-title">Report an issue with this station</h2>
+            </div>
+            <button class="station-report-modal-close" id="station-report-close" type="button"
+                aria-label="Close report dialog">&times;</button>
+        </div>
+        <form class="station-report-form" id="station-report-form">
+            <p class="station-report-reference">
+                Station: <strong id="station-report-name"></strong>
+                <span>(OSM ID: <code id="station-report-osm-id"></code>)</span>
+            </p>
+            <p class="station-report-notice">
+                Reports are saved only in this browser and are not sent to OpenStreetMap.
+                To suggest a correction, use the
+                <a id="station-report-osm-link" target="_blank" rel="noopener noreferrer">
+                    OpenStreetMap editor
+                </a>.
+            </p>
+            <label for="station-report-issue">Issue type <span aria-hidden="true">*</span></label>
+            <select id="station-report-issue" name="issue" required>
+                <option value="" selected disabled>Select an issue</option>
+                <option value="incorrect-name">Incorrect station name</option>
+                <option value="incorrect-location">Incorrect location</option>
+                <option value="wrong-category">Wrong station category</option>
+                <option value="permanently-closed">Station permanently closed</option>
+                <option value="other">Other information</option>
+            </select>
+            <label for="station-report-description">Description <span>(optional)</span></label>
+            <textarea id="station-report-description" name="description" rows="3"
+                maxlength="500" placeholder="Add helpful details (up to 500 characters)"></textarea>
+            <div class="station-report-actions">
+                <button class="station-report-submit" type="submit">Submit report</button>
+                <button class="station-report-cancel" id="station-report-cancel" type="button">
+                    Cancel
+                </button>
+            </div>
+            <p class="station-report-status" id="station-report-status"
+                role="status" aria-live="polite"></p>
+        </form>
+    </dialog>
+
+    <!-- Three.js, Loaders & GSAP Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+    <!-- Main JavaScript -->
+    <script src="js/script.js?v=station-analytics-1"></script>
+</body>
+
+</html>
