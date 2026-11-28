@@ -1,0 +1,24 @@
+﻿node_modules/
+www/
+.vscode/
+*.bak
+*.log
+tatus --short
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
+android/.gradle/
+android/local.properties
+android/**/build/
+android/**/.idea/
+android/**/.cxx/
+android/**/.externalNativeBuild/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+*.apk
+*.aab
+*.jks
+*.keystore

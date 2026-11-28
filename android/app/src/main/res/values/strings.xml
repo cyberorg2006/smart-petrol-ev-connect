@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Smart Petrol &amp; EV Connect</string>
+    <string name="title_activity_main">Smart Petrol &amp; EV Connect</string>
+    <string name="package_name">com.smartpetrolevconnect.app</string>
+    <string name="custom_url_scheme">com.smartpetrolevconnect.app</string>
+</resources>

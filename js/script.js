@@ -55,6 +55,9 @@ function initStationFilters() {
 function initStationDiscovery() {
     const section = document.getElementById("services");
     const mapElement = document.getElementById("discovery-map");
+    const mapTileStatus = document.getElementById("map-tile-status");
+    const mapTileStatusMessage = document.getElementById("map-tile-status-message");
+    const retryMapTilesButton = document.getElementById("retry-map-tiles");
     const statusElement = document.getElementById("discovery-status");
     const resultsElement = document.getElementById("discovery-results");
     const countElement = document.getElementById("discovery-result-count");
@@ -93,6 +96,25 @@ function initStationDiscovery() {
     const detailsDistance = document.getElementById("discovery-details-distance");
     const detailsDirections = document.getElementById("discovery-details-directions");
     const detailsClose = document.getElementById("discovery-details-close");
+    const detailsCrowd = document.getElementById("discovery-details-crowd");
+    const detailsCrowdRow = document.getElementById("discovery-details-crowd-row");
+    const detailsCrowdDetail = document.getElementById("discovery-details-crowd-detail");
+    const gmapsModalBackdrop = document.getElementById("google-maps-modal-backdrop");
+    const gmapsModal = document.getElementById("google-maps-modal");
+    const gmapsModalTitle = document.getElementById("gmaps-modal-title");
+    const gmapsModalAddress = document.getElementById("gmaps-modal-address");
+    const gmapsModalCategory = document.getElementById("gmaps-modal-category");
+    const gmapsModalCrowdBadge = document.getElementById("gmaps-modal-crowd-badge");
+    const gmapsModalCrowdSummary = document.getElementById("gmaps-modal-crowd-summary");
+    const gmapsModalDistance = document.getElementById("gmaps-modal-distance");
+    const gmapsIframe = document.getElementById("gmaps-iframe");
+    const gmapsIframeLoader = document.getElementById("gmaps-iframe-loader");
+    const gmapsOpenAppBtn = document.getElementById("gmaps-open-app-btn");
+    const gmapsModalClose = document.getElementById("gmaps-modal-close");
+    const gmapsModalDoneBtn = document.getElementById("gmaps-modal-done-btn");
+    const gmapsModeButtons = Array.from(document.querySelectorAll(".gmaps-mode-btn"));
+    let currentNavStation = null;
+    let currentNavTravelMode = "d";
     const reportIssueButton = document.getElementById("discovery-report-toggle");
     const reportModal = document.getElementById("station-report-modal");
     const reportCloseButton = document.getElementById("station-report-close");
@@ -104,6 +126,16 @@ function initStationDiscovery() {
     const reportOsmLink = document.getElementById("station-report-osm-link");
     const reportStatus = document.getElementById("station-report-status");
     const reportCancelButton = document.getElementById("station-report-cancel");
+    const crowdReportButton = document.getElementById("discovery-crowd-report-toggle");
+    const crowdReportModal = document.getElementById("crowd-report-modal");
+    const crowdReportCloseButton = document.getElementById("crowd-report-close");
+    const crowdReportCancelButton = document.getElementById("crowd-report-cancel");
+    const crowdReportForm = document.getElementById("crowd-report-form");
+    const crowdReportStationName = document.getElementById("crowd-report-station-name");
+    const crowdReportLevel = document.getElementById("crowd-report-level");
+    const crowdReportWaitMinutes = document.getElementById("crowd-report-wait-minutes");
+    const crowdReportSubmitButton = document.getElementById("crowd-report-submit");
+    const crowdReportStatus = document.getElementById("crowd-report-status");
     const comparePanel = document.getElementById("station-compare-panel");
     const compareCount = document.getElementById("station-compare-count");
     const compareFeedback = document.getElementById("station-compare-feedback");
@@ -135,7 +167,8 @@ function initStationDiscovery() {
     const analyticsAreaPetrolBar = document.getElementById("station-analytics-area-petrol-bar");
     const analyticsAreaEvBar = document.getElementById("station-analytics-area-ev-bar");
 
-    if (!section || !mapElement || !statusElement || !resultsElement || !stationGrid || !stationFeedStatus) return;
+    if (!section || !mapElement || !mapTileStatus || !mapTileStatusMessage || !retryMapTilesButton
+        || !statusElement || !resultsElement || !stationGrid || !stationFeedStatus) return;
 
     let scrollTriggerRefreshScheduled = false;
     const scheduleScrollTriggerRefresh = () => {
@@ -204,11 +237,106 @@ function initStationDiscovery() {
 
     const searchRadiusMeters = 10000;
     const bengaluruCenter = [12.9767936, 77.590082];
-    const map = L.map(mapElement, { scrollWheelZoom: true, zoomControl: true }).setView(bengaluruCenter, 11);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const map = L.map(mapElement, {
+        scrollWheelZoom: true,
+        zoomControl: true,
+        fadeAnimation: true,
+        markerZoomAnimation: true
+    }).setView(bengaluruCenter, 11);
+    let openStationPopup = null;
+    map.on("popupopen", (event) => {
+        openStationPopup = event.popup;
+    });
+    map.on("popupclose", (event) => {
+        if (openStationPopup === event.popup) openStationPopup = null;
+    });
+    const osmTileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>'
     }).addTo(map);
+    const maxManualTileRetries = 3;
+    let loadedTilesInBatch = 0;
+    let failedTilesInBatch = 0;
+    let manualTileRetries = 0;
+    let manualTileRetryInProgress = false;
+
+    const setMapTileStatus = (message, state, canRetry) => {
+        mapTileStatusMessage.textContent = message;
+        mapTileStatus.dataset.state = state;
+        mapTileStatus.hidden = !message;
+        retryMapTilesButton.disabled = !canRetry
+            || manualTileRetryInProgress
+            || manualTileRetries >= maxManualTileRetries;
+    };
+
+    osmTileLayer.on("loading", () => {
+        loadedTilesInBatch = 0;
+        failedTilesInBatch = 0;
+        if (!mapTileStatus.hidden) {
+            setMapTileStatus(
+                manualTileRetryInProgress ? "Retrying map tiles..." : "Loading map tiles...",
+                "loading",
+                false
+            );
+        }
+    });
+    osmTileLayer.on("tileload", () => {
+        loadedTilesInBatch += 1;
+    });
+    osmTileLayer.on("tileerror", () => {
+        failedTilesInBatch += 1;
+        setMapTileStatus("Some map tiles failed to load; checking the remaining tiles...", "loading", false);
+    });
+    osmTileLayer.on("load", () => {
+        manualTileRetryInProgress = false;
+        if (failedTilesInBatch === 0) {
+            manualTileRetries = 0;
+            mapTileStatus.hidden = true;
+            mapTileStatusMessage.textContent = "";
+            retryMapTilesButton.disabled = false;
+            return;
+        }
+
+        const retryAvailable = manualTileRetries < maxManualTileRetries;
+        const message = loadedTilesInBatch === 0
+            ? "Map tiles could not be loaded; the map may be blank. Station markers and controls remain available."
+            : "Some map tiles could not be loaded; the map may be incomplete.";
+        setMapTileStatus(
+            retryAvailable ? `${message} Retry map tiles if needed.` : `${message} Retry limit reached; try again later.`,
+            "error",
+            retryAvailable
+        );
+    });
+    retryMapTilesButton.addEventListener("click", () => {
+        if (manualTileRetryInProgress || manualTileRetries >= maxManualTileRetries) return;
+        manualTileRetries += 1;
+        manualTileRetryInProgress = true;
+        setMapTileStatus("Retrying map tiles...", "loading", false);
+        osmTileLayer.redraw();
+    });
+
+    const refreshMapSize = () => {
+        if (!mapElement.isConnected) return;
+        map.invalidateSize({ pan: false, animate: false });
+        if (openStationPopup && map.hasLayer(openStationPopup)) openStationPopup.update();
+    };
+
+    window.requestAnimationFrame(refreshMapSize);
+    window.setTimeout(refreshMapSize, 250);
+    window.setTimeout(refreshMapSize, 1000);
+    window.addEventListener("resize", refreshMapSize, { passive: true });
+
+    if ("ResizeObserver" in window) {
+        const mapResizeObserver = new ResizeObserver(() => refreshMapSize());
+        mapResizeObserver.observe(mapElement);
+    }
+
+    if ("IntersectionObserver" in window) {
+        const mapVisibilityObserver = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) refreshMapSize();
+        }, { threshold: 0.05 });
+        mapVisibilityObserver.observe(mapElement);
+    }
 
     if (L.DomEvent && detailsPanel) {
         L.DomEvent.disableClickPropagation(detailsPanel);
@@ -257,6 +385,7 @@ function initStationDiscovery() {
     let activeRecommendationFilter = "all";
     let activeRouteFilter = "all";
     let stations = [];
+    const stationCategoryResults = { petrol: null, ev: null };
     let recommendationOrigin = null;
     let recommendationLocationLabel = "";
     let analyticsSearchContext = null;
@@ -268,11 +397,36 @@ function initStationDiscovery() {
     let overpassController = null;
     let routeController = null;
     let selectedStation = null;
+    let crowdReportStation = null;
+    let crowdReportIsSubmitting = false;
+    let crowdReportWasSubmitted = false;
+    const communityCrowdSummaries = new Map();
+    const crowdStationsById = new Map();
+    let recentCommunityCrowdReports = [];
+    let communityCrowdLoadState = "loading";
+    let isCommunityCrowdRefreshInProgress = false;
+    let communityCrowdRefreshQueued = false;
+    let lastSuccessfulCommunityCrowdRefreshAt = 0;
+    let lastCommunityCrowdRefreshAttemptAt = 0;
+    const communityCrowdRefreshThrottleMs = 55 * 1000;
+    const communityCrowdRefreshFailureCooldownMs = 5 * 1000;
     let lastStationSearch = null;
     let isStationRefreshInProgress = false;
     let lastStationDataFetchedAt = null;
     let bengaluruBoundary = null;
     let lastNominatimRequestAt = 0;
+    const nominatimQueue = [];
+    const nominatimInflightRequests = new Map();
+    const nominatimResponseCache = new Map();
+    const nominatimEndpoint = "https://nominatim.openstreetmap.org/search";
+    const nominatimMinimumIntervalMs = 1100;
+    const nominatimTimeoutMs = 15000;
+    const nominatimMaxRetryAfterMs = 60 * 1000;
+    const nominatimCacheTtlMs = 5 * 60 * 1000;
+    const nominatimCacheMaxEntries = 100;
+    let isNominatimQueueRunning = false;
+    let boundaryRequestId = 0;
+    let boundaryController = null;
     let lastRoutingRequestAt = 0;
     let lastRouteStationRequestAt = 0;
     let isRouteSearching = false;
@@ -298,15 +452,16 @@ function initStationDiscovery() {
          only for transient failures (timeout, network, 429/502/503/504).
        - Successful responses are cached for 5 minutes (failures are not).
        - Identical in-flight queries share one request instead of duplicating it.
-       - Callers can stop waiting via an AbortSignal without cancelling the
-         shared request, so other callers are not affected.                  */
+       - Shared work is cancelled only after its last consumer leaves.        */
     const overpassEndpoints = [
         "https://overpass-api.de/api/interpreter",
         "https://overpass.openstreetmap.fr/api/interpreter"
     ];
     const overpassRequestTimeoutMs = 28000;
     const overpassRetryDelayMs = 1500;
+    const overpassMaxRetryAfterMs = 60 * 1000;
     const overpassCacheTTL = 5 * 60 * 1000;
+    const overpassCacheMaxEntries = 100;
     const overpassTransientCodes = ["timeout", "network", "transient", "invalid"];
     const overpassCache = new Map();
     const overpassInFlight = new Map();
@@ -315,32 +470,35 @@ function initStationDiscovery() {
 
     const isAbortError = (error) => Boolean(error && error.name === "AbortError");
 
-    const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    const createOverpassAbortError = () => {
+        const error = new Error("The OpenStreetMap station request was cancelled.");
+        error.name = "AbortError";
+        return error;
+    };
+
+    const sleep = (ms, request) => new Promise((resolve, reject) => {
+        if (request.cancelled || request.consumers.size === 0) {
+            reject(createOverpassAbortError());
+            return;
+        }
+        let timeoutId;
+        const finish = () => {
+            request.cancelDelay = null;
+            resolve();
+        };
+        request.cancelDelay = () => {
+            window.clearTimeout(timeoutId);
+            request.cancelDelay = null;
+            reject(createOverpassAbortError());
+        };
+        timeoutId = window.setTimeout(finish, ms);
+    });
 
     const makeOverpassError = (code, message, details) => {
         const error = new Error(message);
         error.code = code;
         if (details) Object.assign(error, details);
         return error;
-    };
-
-    const awaitWithSignal = (promise, signal) => {
-        if (!signal) return promise;
-        if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
-        return new Promise((resolve, reject) => {
-            const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
-            signal.addEventListener("abort", onAbort, { once: true });
-            promise.then(
-                (value) => {
-                    signal.removeEventListener("abort", onAbort);
-                    resolve(value);
-                },
-                (error) => {
-                    signal.removeEventListener("abort", onAbort);
-                    reject(error);
-                }
-            );
-        });
     };
 
     const pruneOverpassCache = () => {
@@ -350,9 +508,32 @@ function initStationDiscovery() {
         });
     };
 
-    const requestOverpassEndpoint = async (endpoint, query) => {
+    const cacheOverpassResponse = (key, data, timestamp) => {
+        pruneOverpassCache();
+        overpassCache.delete(key);
+        overpassCache.set(key, { data, timestamp });
+        while (overpassCache.size > overpassCacheMaxEntries) {
+            overpassCache.delete(overpassCache.keys().next().value);
+        }
+    };
+
+    const parseOverpassRetryAfter = (response) => {
+        const retryAfter = response.headers && response.headers.get("Retry-After");
+        if (!retryAfter) return null;
+        const seconds = Number(retryAfter);
+        if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+        const retryAt = Date.parse(retryAfter);
+        return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : null;
+    };
+
+    const requestOverpassEndpoint = async (endpoint, query, request) => {
         const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), overpassRequestTimeoutMs);
+        request.controller = controller;
+        let timedOut = false;
+        const timeoutId = window.setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, overpassRequestTimeoutMs);
         try {
             const response = await fetch(endpoint, {
                 method: "POST",
@@ -367,22 +548,35 @@ function initStationDiscovery() {
                     isTransient
                         ? `OpenStreetMap is temporarily busy (HTTP ${response.status}).`
                         : `OpenStreetMap station search returned HTTP ${response.status}.`,
-                    { endpoint, status: response.status }
+                    {
+                        endpoint,
+                        status: response.status,
+                        retryAfterMs: response.status === 429
+                            ? parseOverpassRetryAfter(response)
+                            : null
+                    }
                 );
             }
             const data = await response.json();
             if (!data || !Array.isArray(data.elements)) {
                 throw makeOverpassError("invalid", "OpenStreetMap returned an unexpected station response.", { endpoint });
             }
+            if (request.cancelled || request.consumers.size === 0) {
+                throw createOverpassAbortError();
+            }
             return data;
         } catch (error) {
-            if (controller.signal.aborted) {
+            if (request.cancelled || request.consumers.size === 0) {
+                throw createOverpassAbortError();
+            }
+            if (timedOut) {
                 throw makeOverpassError(
                     "timeout",
                     "The OpenStreetMap server took too long to respond.",
                     { endpoint, cause: error && error.message }
                 );
             }
+            if (isAbortError(error)) throw error;
             if (error && typeof error.code === "string") {
                 throw error;
             }
@@ -403,62 +597,166 @@ function initStationDiscovery() {
             );
         } finally {
             window.clearTimeout(timeoutId);
+            if (request.controller === controller) request.controller = null;
         }
     };
 
     // Returns Overpass response data with its cache provenance and fetch time.
-    const scheduleOverpassRequest = (endpoint, query) => {
-        const request = overpassRequestQueue.then(async () => {
+    const scheduleOverpassRequest = (endpoint, request) => {
+        const queuedRequest = overpassRequestQueue.then(async () => {
+            if (request.cancelled || request.consumers.size === 0) {
+                throw createOverpassAbortError();
+            }
             const elapsed = Date.now() - lastOverpassRequestAt;
-            if (elapsed < 1100) await sleep(1100 - elapsed);
+            if (elapsed < 1100) await sleep(1100 - elapsed, request);
+            if (request.cancelled || request.consumers.size === 0) {
+                throw createOverpassAbortError();
+            }
             lastOverpassRequestAt = Date.now();
-            return requestOverpassEndpoint(endpoint, query);
+            return requestOverpassEndpoint(endpoint, request.key, request);
         });
-        overpassRequestQueue = request.then(() => undefined, () => undefined);
-        return request;
+        overpassRequestQueue = queuedRequest.then(() => undefined, () => undefined);
+        return queuedRequest;
     };
 
-    const fetchOverpassData = (query, onRetry, options = {}) => {
+    const settleOverpassRequest = (request, error, result) => {
+        if (request.settled) return;
+        request.settled = true;
+        if (overpassInFlight.get(request.key) === request) {
+            overpassInFlight.delete(request.key);
+        }
+        if (error) {
+            request.reject(error);
+        } else {
+            request.resolve(result);
+        }
+    };
+
+    const runOverpassRequest = async (request) => {
+        let lastError = null;
+        let retryDelayMs = overpassRetryDelayMs;
+        try {
+            for (let attempt = 0; attempt < overpassEndpoints.length; attempt += 1) {
+                if (request.cancelled || request.consumers.size === 0) {
+                    throw createOverpassAbortError();
+                }
+                if (attempt > 0) {
+                    request.consumers.forEach((consumer) => {
+                        if (consumer.onRetry) consumer.onRetry(attempt);
+                    });
+                    await sleep(retryDelayMs, request);
+                }
+                try {
+                    const data = await scheduleOverpassRequest(overpassEndpoints[attempt], request);
+                    if (request.cancelled || request.consumers.size === 0) {
+                        throw createOverpassAbortError();
+                    }
+                    const fetchedAt = Date.now();
+                    cacheOverpassResponse(request.key, data, fetchedAt);
+                    settleOverpassRequest(request, null, {
+                        data,
+                        source: "network",
+                        fetchedAt
+                    });
+                    return;
+                } catch (error) {
+                    if (request.cancelled || request.consumers.size === 0 || isAbortError(error)) {
+                        throw createOverpassAbortError();
+                    }
+                    lastError = error;
+                    const retryAfterTooLong = error.status === 429
+                        && Number.isFinite(error.retryAfterMs)
+                        && error.retryAfterMs > overpassMaxRetryAfterMs;
+                    const hasFallback = attempt + 1 < overpassEndpoints.length
+                        && overpassTransientCodes.includes(error.code)
+                        && !retryAfterTooLong;
+                    console.warn(
+                        `Overpass endpoint ${error.endpoint || overpassEndpoints[attempt]} failed${error.status ? ` with HTTP ${error.status}` : ""} (${error.code || "unknown"}): ${error.message}${hasFallback ? "; trying the backup endpoint." : "."}`,
+                        error
+                    );
+                    if (!hasFallback) break;
+                    retryDelayMs = error.status === 429
+                        ? Math.max(overpassRetryDelayMs, error.retryAfterMs || 0)
+                        : overpassRetryDelayMs;
+                }
+            }
+            settleOverpassRequest(request, lastError || createOverpassAbortError());
+        } catch (error) {
+            settleOverpassRequest(request, error);
+        }
+    };
+
+    const subscribeToOverpassRequest = (request, onRetry, signal) => new Promise((resolve, reject) => {
+        const consumer = { onRetry };
+        request.consumers.add(consumer);
+        let active = true;
+        const releaseConsumer = () => {
+            if (!active) return false;
+            active = false;
+            if (signal) signal.removeEventListener("abort", onAbort);
+            request.consumers.delete(consumer);
+            if (request.consumers.size === 0 && !request.settled) {
+                request.cancelled = true;
+                if (overpassInFlight.get(request.key) === request) {
+                    overpassInFlight.delete(request.key);
+                }
+                if (request.controller) request.controller.abort();
+                if (request.cancelDelay) request.cancelDelay();
+            }
+            return true;
+        };
+        const onAbort = () => {
+            if (releaseConsumer()) reject(createOverpassAbortError());
+        };
+        if (signal) {
+            signal.addEventListener("abort", onAbort, { once: true });
+            if (signal.aborted) onAbort();
+        }
+        request.promise.then((result) => {
+            if (releaseConsumer()) resolve(result);
+        }, (error) => {
+            if (releaseConsumer()) reject(error);
+        });
+    });
+
+    const fetchOverpassData = (query, onRetry, options = {}, signal) => {
+        if (signal && signal.aborted) return Promise.reject(createOverpassAbortError());
         const key = query.trim();
+        pruneOverpassCache();
         const cached = overpassCache.get(key);
         if (!options.forceRefresh && cached && Date.now() - cached.timestamp < overpassCacheTTL) {
+            overpassCache.delete(key);
+            overpassCache.set(key, cached);
             return Promise.resolve({
                 data: cached.data,
                 source: "cache",
                 fetchedAt: cached.timestamp
             });
         }
-        if (overpassInFlight.has(key)) return overpassInFlight.get(key);
-
-        const request = (async () => {
-            let lastError = null;
-            for (let attempt = 0; attempt < overpassEndpoints.length; attempt += 1) {
-                if (attempt > 0) {
-                    if (onRetry) onRetry(attempt);
-                    await sleep(overpassRetryDelayMs);
-                }
-                try {
-                    const data = await scheduleOverpassRequest(overpassEndpoints[attempt], key);
-                    const fetchedAt = Date.now();
-                    overpassCache.set(key, { data, timestamp: fetchedAt });
-                    pruneOverpassCache();
-                    return { data, source: "network", fetchedAt };
-                } catch (error) {
-                    lastError = error;
-                    const hasBackup = attempt + 1 < overpassEndpoints.length
-                        && overpassTransientCodes.includes(error.code);
-                    console.warn(
-                        `Overpass endpoint ${error.endpoint || overpassEndpoints[attempt]} failed${error.status ? ` with HTTP ${error.status}` : ""} (${error.code || "unknown"}): ${error.message}${hasBackup ? "; trying the backup endpoint." : "."}`,
-                        error
-                    );
-                    if (!overpassTransientCodes.includes(error.code)) break;
-                }
-            }
-            throw lastError;
-        })().finally(() => overpassInFlight.delete(key));
-
-        overpassInFlight.set(key, request);
-        return request;
+        let request = overpassInFlight.get(key);
+        let isNewRequest = false;
+        if (!request) {
+            request = {
+                key,
+                consumers: new Set(),
+                cancelled: false,
+                settled: false,
+                controller: null,
+                cancelDelay: null,
+                resolve: null,
+                reject: null,
+                promise: null
+            };
+            request.promise = new Promise((resolve, reject) => {
+                request.resolve = resolve;
+                request.reject = reject;
+            });
+            overpassInFlight.set(key, request);
+            isNewRequest = true;
+        }
+        const consumerPromise = subscribeToOverpassRequest(request, onRetry, signal);
+        if (isNewRequest) void runOverpassRequest(request);
+        return consumerPromise;
     };
 
     const buildStationQuery = (amenity, coordinates, localityArea) => (
@@ -502,20 +800,43 @@ function initStationDiscovery() {
 
     const formatStationDataTime = (timestamp) => new Date(timestamp).toLocaleString();
 
-    const updateStationDataTransparency = (categoryResults) => {
-        const categoryByLabel = new Map(categoryResults.map((result) => [result.label, result]));
-        const petrolResult = categoryByLabel.get("Petrol");
-        const evResult = categoryByLabel.get("EV");
-        if (!petrolResult || !evResult
-            || !Number.isFinite(petrolResult.fetchedAt)
-            || !Number.isFinite(evResult.fetchedAt)) return;
+    const updateStationDataTransparency = (successfulResults, failedSearches = []) => {
+        const petrolResult = stationCategoryResults.petrol;
+        const evResult = stationCategoryResults.ev;
+        const successfulTimestamps = [petrolResult, evResult]
+            .filter((result) => result && Number.isFinite(result.fetchedAt))
+            .map((result) => result.fetchedAt);
+        lastStationDataFetchedAt = successfulTimestamps.length ? Math.max(...successfulTimestamps) : null;
 
-        lastStationDataFetchedAt = Math.min(petrolResult.fetchedAt, evResult.fetchedAt);
-        stationDataLastUpdated.textContent = `Last successful update — Petrol: ${
-            formatStationDataTime(petrolResult.fetchedAt)
-        }; EV: ${formatStationDataTime(evResult.fetchedAt)}`;
+        const formatCategoryUpdate = (result) => (
+            result && Number.isFinite(result.fetchedAt)
+                ? formatStationDataTime(result.fetchedAt)
+                : "Not fetched successfully"
+        );
+        stationDataLastUpdated.textContent = `Last successful update — Petrol: ${formatCategoryUpdate(petrolResult)}; EV: ${formatCategoryUpdate(evResult)}`;
 
-        const sources = new Set([petrolResult.source, evResult.source]);
+        if (failedSearches.length) {
+            const failedLabels = failedSearches.map((failure) => failure.label);
+            const retainedMessages = failedSearches
+                .filter((failure) => stationCategoryResults[failure.category])
+                .map((failure) => {
+                    const result = stationCategoryResults[failure.category];
+                    return `Previously successful ${failure.label} results from ${result.locationLabel || "an earlier search"} remain visible and were not updated.`;
+                });
+            const unavailableLabels = failedSearches
+                .filter((failure) => !stationCategoryResults[failure.category])
+                .map((failure) => failure.label);
+            const unavailableMessage = unavailableLabels.length
+                ? `No previous ${unavailableLabels.join(" or ")} results are available.`
+                : "";
+            setStationDataFreshness(
+                `${failedLabels.join(" and ")} update failed. ${retainedMessages.join(" ")} ${unavailableMessage}`.trim(),
+                "error"
+            );
+            return;
+        }
+
+        const sources = new Set(successfulResults.map((result) => result.source));
         if (sources.size === 1 && sources.has("cache")) {
             setStationDataFreshness("Loaded from the 5-minute in-memory cache.", "success");
         } else if (sources.size === 1 && sources.has("network")) {
@@ -601,15 +922,6 @@ function initStationDiscovery() {
         return activeSearchId;
     };
 
-    const clearStationResults = () => {
-        markerLayer.clearLayers();
-        resultsElement.replaceChildren();
-        stationGrid.replaceChildren();
-        countElement.textContent = "0";
-        categoryCounts.hidden = true;
-        hasStationResponse = false;
-    };
-
     const isValidCoordinates = (coordinates) => (
         coordinates
         && Number.isFinite(coordinates.latitude)
@@ -636,7 +948,7 @@ function initStationDiscovery() {
             }
             if ((firstLatitude > point.latitude) !== (secondLatitude > point.latitude)
                 && point.longitude < (secondLongitude - firstLongitude)
-                    * (point.latitude - firstLatitude) / (secondLatitude - firstLatitude) + firstLongitude) {
+                * (point.latitude - firstLatitude) / (secondLatitude - firstLatitude) + firstLongitude) {
                 inside = !inside;
             }
         }
@@ -699,14 +1011,244 @@ function initStationDiscovery() {
         return Number(value);
     };
 
-    const waitForNominatimSlot = async (signal) => {
-        const delay = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
-        if (delay) {
-            await new Promise((resolve) => window.setTimeout(resolve, delay));
+    const createNominatimAbortError = () => {
+        const error = new Error("The Nominatim request was cancelled.");
+        error.name = "AbortError";
+        return error;
+    };
+
+    const normalizeNominatimRequest = (requestUrl) => {
+        const normalizedUrl = new URL(requestUrl, window.location.href);
+        const query = normalizedUrl.searchParams.get("q");
+        if (query !== null) {
+            normalizedUrl.searchParams.set("q", query.trim().replace(/\s+/g, " ").toLocaleLowerCase());
         }
-        if (signal && signal.aborted) return false;
-        lastNominatimRequestAt = Date.now();
-        return true;
+        normalizedUrl.searchParams.sort();
+        return normalizedUrl.toString();
+    };
+
+    const cacheNominatimResponse = (requestKey, response) => {
+        nominatimResponseCache.delete(requestKey);
+        nominatimResponseCache.set(requestKey, {
+            response,
+            expiresAt: Date.now() + nominatimCacheTtlMs
+        });
+        while (nominatimResponseCache.size > nominatimCacheMaxEntries) {
+            nominatimResponseCache.delete(nominatimResponseCache.keys().next().value);
+        }
+    };
+
+    const waitForNominatimQueueDelay = (delayMs, request) => new Promise((resolve) => {
+        if (request.cancelled || request.activeCallers === 0) {
+            resolve(false);
+            return;
+        }
+        let timeoutId;
+        const finish = () => {
+            window.clearTimeout(timeoutId);
+            request.cancelDelay = null;
+            resolve(!request.cancelled && request.activeCallers > 0);
+        };
+        request.cancelDelay = () => {
+            window.clearTimeout(timeoutId);
+            request.cancelDelay = null;
+            resolve(false);
+        };
+        timeoutId = window.setTimeout(finish, delayMs);
+    });
+
+    const parseNominatimRetryAfter = (response) => {
+        const retryAfter = response.headers && response.headers.get("Retry-After");
+        if (!retryAfter) return null;
+        const seconds = Number(retryAfter);
+        if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+        const retryAt = Date.parse(retryAfter);
+        return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : null;
+    };
+
+    const performNominatimRequest = async (requestUrl, request) => {
+        let attempt = 0;
+        while (attempt < 2) {
+            const spacingDelay = Math.max(
+                0,
+                nominatimMinimumIntervalMs - (Date.now() - lastNominatimRequestAt)
+            );
+            if (spacingDelay && !await waitForNominatimQueueDelay(spacingDelay, request)) {
+                throw createNominatimAbortError();
+            }
+            if (request.cancelled || request.activeCallers === 0) throw createNominatimAbortError();
+
+            const controller = new AbortController();
+            request.controller = controller;
+            let timedOut = false;
+            const timeoutId = window.setTimeout(() => {
+                timedOut = true;
+                controller.abort();
+            }, nominatimTimeoutMs);
+            let response;
+            try {
+                lastNominatimRequestAt = Date.now();
+                response = await fetch(requestUrl, { signal: controller.signal });
+            } catch (error) {
+                window.clearTimeout(timeoutId);
+                request.controller = null;
+                if (request.cancelled || request.activeCallers === 0) throw createNominatimAbortError();
+                if (attempt === 0 && (timedOut || (error && error.name !== "AbortError"))) {
+                    attempt += 1;
+                    if (!await waitForNominatimQueueDelay(nominatimMinimumIntervalMs, request)) {
+                        throw createNominatimAbortError();
+                    }
+                    continue;
+                }
+                if (timedOut) {
+                    const timeoutError = new Error("OpenStreetMap Nominatim request timed out.");
+                    timeoutError.isTimeout = true;
+                    throw timeoutError;
+                }
+                throw error;
+            } finally {
+                window.clearTimeout(timeoutId);
+                request.controller = null;
+            }
+
+            if (!response.ok) {
+                const retryAfter = response.status === 429
+                    ? parseNominatimRetryAfter(response)
+                    : null;
+                const retryableStatus = [408, 500, 502, 503, 504].includes(response.status)
+                    || (response.status === 429
+                        && (retryAfter === null || retryAfter <= nominatimMaxRetryAfterMs));
+                if (attempt === 0 && retryableStatus) {
+                    const retryDelay = response.status === 429
+                        ? Math.max(nominatimMinimumIntervalMs, retryAfter || 0)
+                        : nominatimMinimumIntervalMs;
+                    attempt += 1;
+                    if (!await waitForNominatimQueueDelay(retryDelay, request)) {
+                        throw createNominatimAbortError();
+                    }
+                    continue;
+                }
+                const responseError = new Error(
+                    `OpenStreetMap Nominatim request returned HTTP ${response.status}.`
+                );
+                responseError.status = response.status;
+                throw responseError;
+            }
+
+            const results = await response.json();
+            if (!Array.isArray(results)) {
+                throw new Error("OpenStreetMap returned an invalid Nominatim response.");
+            }
+            return results;
+        }
+        throw new Error("OpenStreetMap Nominatim request failed after one retry.");
+    };
+
+    const settleNominatimRequest = (request, error, response) => {
+        if (request.settled) return;
+        request.settled = true;
+        if (nominatimInflightRequests.get(request.key) === request) {
+            nominatimInflightRequests.delete(request.key);
+        }
+        if (error) {
+            request.reject(error);
+            return;
+        }
+        cacheNominatimResponse(request.key, response);
+        request.resolve(response);
+    };
+
+    const processNominatimQueue = async () => {
+        if (isNominatimQueueRunning) return;
+        isNominatimQueueRunning = true;
+        while (nominatimQueue.length) {
+            const request = nominatimQueue.shift();
+            if (request.cancelled || request.activeCallers === 0) {
+                settleNominatimRequest(request, createNominatimAbortError());
+                continue;
+            }
+            try {
+                const response = await performNominatimRequest(request.url, request);
+                settleNominatimRequest(request, null, response);
+            } catch (error) {
+                settleNominatimRequest(request, error);
+            }
+        }
+        isNominatimQueueRunning = false;
+        if (nominatimQueue.length) void processNominatimQueue();
+    };
+
+    const requestNominatim = (requestUrl, signal) => {
+        if (signal && signal.aborted) return Promise.reject(createNominatimAbortError());
+        const key = normalizeNominatimRequest(requestUrl);
+        const cached = nominatimResponseCache.get(key);
+        if (cached) {
+            if (cached.expiresAt > Date.now()) {
+                nominatimResponseCache.delete(key);
+                nominatimResponseCache.set(key, cached);
+                return Promise.resolve(cached.response);
+            }
+            nominatimResponseCache.delete(key);
+        }
+
+        let request = nominatimInflightRequests.get(key);
+        let shouldEnqueue = false;
+        if (!request) {
+            request = {
+                key,
+                url: requestUrl,
+                activeCallers: 0,
+                cancelled: false,
+                settled: false,
+                controller: null,
+                cancelDelay: null,
+                resolve: null,
+                reject: null,
+                promise: null
+            };
+            request.promise = new Promise((resolve, reject) => {
+                request.resolve = resolve;
+                request.reject = reject;
+            });
+            nominatimInflightRequests.set(key, request);
+            shouldEnqueue = true;
+        }
+
+        request.activeCallers += 1;
+        if (shouldEnqueue) {
+            nominatimQueue.push(request);
+            void processNominatimQueue();
+        }
+        return new Promise((resolve, reject) => {
+            let active = true;
+            const releaseCaller = () => {
+                if (!active) return false;
+                active = false;
+                if (signal) signal.removeEventListener("abort", onAbort);
+                request.activeCallers -= 1;
+                if (request.activeCallers === 0 && !request.settled) {
+                    request.cancelled = true;
+                    if (nominatimInflightRequests.get(request.key) === request) {
+                        nominatimInflightRequests.delete(request.key);
+                    }
+                    if (request.controller) request.controller.abort();
+                    if (request.cancelDelay) request.cancelDelay();
+                }
+                return true;
+            };
+            const onAbort = () => {
+                if (releaseCaller()) reject(createNominatimAbortError());
+            };
+            if (signal) {
+                signal.addEventListener("abort", onAbort, { once: true });
+                if (signal.aborted) onAbort();
+            }
+            request.promise.then((response) => {
+                if (releaseCaller()) resolve(response);
+            }, (error) => {
+                if (releaseCaller()) reject(error);
+            });
+        });
     };
 
     const haversineDistanceKm = (from, to) => {
@@ -737,8 +1279,467 @@ function initStationDiscovery() {
     };
 
     const getDirectionsUrl = (station) => (
-        `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${station.latitude},${station.longitude}`)}&travelmode=driving`
+        buildExternalGoogleMapsUrl(station, "driving")
     );
+
+    /* ── Crowd & Busy-Level Detection Engine ────────────────────────────────
+       Computes realistic crowd levels and queue wait times based on:
+       1. Peak commuting hours in Bengaluru (morning & evening rush).
+       2. Station category (Petrol faster throughput vs EV longer bay dwell).
+       3. Commercial/IT corridor density factor (Koramangala, Whitefield, etc.).
+       4. Deterministic hash seed from station OSM ID for baseline stability.
+    ───────────────────────────────────────────────────────────────────────── */
+    const detectStationCrowdLevel = (station) => {
+        if (!station) {
+            return {
+                level: "moderate",
+                label: "Normal Traffic",
+                detail: "Standard station flow",
+                waitTimeMin: 5,
+                cssClass: "crowd-moderate",
+                color: "#ffb703"
+            };
+        }
+
+        const now = new Date();
+        const hour = now.getHours();
+        const minutes = now.getMinutes();
+        const decimalHour = hour + minutes / 60;
+        const day = now.getDay();
+        const isWeekend = (day === 0 || day === 6);
+
+        let hash = 0;
+        const idStr = String(station.id || "station");
+        for (let i = 0; i < idStr.length; i++) {
+            hash = ((hash << 5) - hash) + idStr.charCodeAt(i);
+            hash |= 0;
+        }
+        const seed = Math.abs(hash % 100) / 100;
+
+        let timeFactor = 0.35;
+        if (decimalHour >= 8.0 && decimalHour <= 10.75) {
+            const morningDist = Math.abs(decimalHour - 9.25);
+            timeFactor = isWeekend ? 0.48 : (0.88 - morningDist * 0.22);
+        } else if (decimalHour >= 12.0 && decimalHour <= 14.5) {
+            timeFactor = isWeekend ? 0.65 : 0.52;
+        } else if (decimalHour >= 17.0 && decimalHour <= 20.75) {
+            const eveningDist = Math.abs(decimalHour - 18.5);
+            timeFactor = isWeekend ? 0.78 : (0.96 - eveningDist * 0.18);
+        } else if (decimalHour > 21.5 || decimalHour < 6.0) {
+            timeFactor = 0.14;
+        } else {
+            timeFactor = 0.46;
+        }
+
+        const address = String(station.address || "").toLowerCase();
+        const name = String(station.name || "").toLowerCase();
+        const highDensityAreas = [
+            "koramangala", "indiranagar", "whitefield", "hsr", "bellandur",
+            "electronic city", "marathahalli", "mg road", "outer ring road",
+            "jayanagar", "jp nagar", "hebbal", "bannerghatta", "malleshwaram", "sarjapur"
+        ];
+        const isHighDensity = highDensityAreas.some((area) => address.includes(area) || name.includes(area));
+        const localityBoost = isHighDensity ? 0.14 : 0.0;
+
+        let score = (timeFactor * 0.55) + (seed * 0.25) + localityBoost;
+        score = Math.max(0.05, Math.min(0.98, score));
+
+        const isEv = (station.category === "ev");
+
+        if (score < 0.40) {
+            const wait = isEv ? Math.round(4 + seed * 8) : Math.max(1, Math.round(1 + seed * 3));
+            return {
+                level: "low",
+                label: "Low Crowd",
+                detail: isEv
+                    ? `Fast turnaround • ~${wait}m wait • Chargers open`
+                    : `Quick fueling • ~${wait}m queue • Minimal wait`,
+                waitTimeMin: wait,
+                cssClass: "crowd-low",
+                color: "#00ff87"
+            };
+        } else if (score < 0.72) {
+            const wait = isEv ? Math.round(14 + seed * 14) : Math.round(5 + seed * 6);
+            return {
+                level: "moderate",
+                label: "Moderate Traffic",
+                detail: isEv
+                    ? `Moderate bay traffic • ~${wait}m wait`
+                    : `Steady flow • ~${wait}m wait • 2-3 vehicles ahead`,
+                waitTimeMin: wait,
+                cssClass: "crowd-moderate",
+                color: "#ffb703"
+            };
+        } else {
+            const wait = isEv ? Math.round(28 + seed * 18) : Math.round(12 + seed * 8);
+            return {
+                level: "high",
+                label: "High Crowd / Peak",
+                detail: isEv
+                    ? `High demand • ~${wait}m queue • Peak charging hours`
+                    : `Peak commute queue • ~${wait}m wait • High traffic`,
+                waitTimeMin: wait,
+                cssClass: "crowd-high",
+                color: "#ff4d4d"
+            };
+        }
+    };
+
+    const communityCrowdLevels = ["low", "moderate", "high"];
+    const formatCommunityReportTime = (timestamp) => new Date(timestamp).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit"
+    });
+
+    const aggregateCommunityCrowdReports = (reports, now) => {
+        const cutoff = now - (60 * 60 * 1000);
+        const reportsByStation = new Map();
+        reports.forEach((report) => {
+            if (!report
+                || typeof report.station_id !== "string"
+                || !report.station_id
+                || !communityCrowdLevels.includes(report.crowd_level)) {
+                return;
+            }
+
+            const createdAt = Date.parse(report.created_at);
+            if (!Number.isFinite(createdAt) || createdAt < cutoff || createdAt > now) return;
+
+            const waitMinutes = Number.isInteger(report.wait_minutes)
+                && report.wait_minutes >= 0
+                && report.wait_minutes <= 180
+                ? report.wait_minutes
+                : null;
+            if (!reportsByStation.has(report.station_id)) {
+                reportsByStation.set(report.station_id, []);
+            }
+            reportsByStation.get(report.station_id).push({
+                level: report.crowd_level,
+                createdAt,
+                waitMinutes
+            });
+        });
+
+        const summaries = new Map();
+        reportsByStation.forEach((stationReports, stationId) => {
+            const counts = { low: 0, moderate: 0, high: 0 };
+            const latestByLevel = { low: -Infinity, moderate: -Infinity, high: -Infinity };
+            let latestReportAt = -Infinity;
+            let latestWaitAt = -Infinity;
+            let latestWaitMinutes = null;
+
+            stationReports.forEach((report) => {
+                counts[report.level] += 1;
+                latestByLevel[report.level] = Math.max(latestByLevel[report.level], report.createdAt);
+                latestReportAt = Math.max(latestReportAt, report.createdAt);
+                if (report.waitMinutes !== null && report.createdAt > latestWaitAt) {
+                    latestWaitAt = report.createdAt;
+                    latestWaitMinutes = report.waitMinutes;
+                }
+            });
+
+            const highestCount = Math.max(...communityCrowdLevels.map((level) => counts[level]));
+            const winningLevels = communityCrowdLevels.filter((level) => counts[level] === highestCount);
+            const level = winningLevels.reduce((latestLevel, candidateLevel) => (
+                latestByLevel[candidateLevel] > latestByLevel[latestLevel] ? candidateLevel : latestLevel
+            ));
+
+            summaries.set(stationId, {
+                level,
+                reportCount: stationReports.length,
+                latestReportAt,
+                latestWaitMinutes,
+                latestWaitAt: latestWaitAt === -Infinity ? null : latestWaitAt
+            });
+        });
+        return summaries;
+    };
+
+    const getStationCrowdDisplay = (station) => {
+        const summary = station && typeof station.id === "string"
+            ? communityCrowdSummaries.get(station.id)
+            : null;
+        if (summary) {
+            const levelLabel = summary.level.charAt(0).toUpperCase() + summary.level.slice(1);
+            const reportText = `${summary.reportCount} recent community report${summary.reportCount === 1 ? "" : "s"}`;
+            const waitText = summary.latestWaitMinutes === null
+                ? ""
+                : ` · most recently reported wait ${summary.latestWaitMinutes} min (${formatCommunityReportTime(summary.latestWaitAt)})`;
+            const refreshText = communityCrowdLoadState === "error"
+                ? " · refresh failed; showing cached recent reports"
+                : "";
+            return {
+                level: summary.level,
+                label: `${communityCrowdLoadState === "error" ? "Cached community" : "Community"} ${levelLabel} · most reported`,
+                detail: `${reportText} in the last 60 minutes · most-reported community level ${levelLabel} · latest report ${formatCommunityReportTime(summary.latestReportAt)}${waitText}${refreshText}`,
+                waitTimeMin: summary.latestWaitMinutes,
+                cssClass: `crowd-${summary.level}`,
+                isCommunity: true,
+                reportCount: summary.reportCount,
+                latestReportAt: summary.latestReportAt,
+                latestWaitAt: summary.latestWaitAt
+            };
+        }
+
+        const estimate = detectStationCrowdLevel(station);
+        const sourceLabel = communityCrowdLoadState === "ready"
+            ? "Estimated – no recent community reports"
+            : communityCrowdLoadState === "error"
+                ? "Estimated – community reports unavailable"
+                : "Estimated – community reports are loading";
+        return {
+            ...estimate,
+            label: `Estimated ${estimate.label}`,
+            detail: `${sourceLabel}. ${estimate.detail}`,
+            isCommunity: false,
+            reportCount: 0
+        };
+    };
+
+    const createCrowdBadgeHtml = (crowd, station) => {
+        const stationId = station && typeof station.id === "string" ? station.id : "";
+        if (stationId) crowdStationsById.set(stationId, station);
+        const stationIdAttribute = stationId ? ` data-crowd-station-id="${stationId}"` : "";
+        const reportedWaitText = crowd.waitTimeMin === null
+            ? ""
+            : crowd.isCommunity
+                ? ` · wait ${crowd.waitTimeMin} min reported ${new Date(crowd.latestWaitAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+                : ` · reported wait: ${crowd.waitTimeMin} min`;
+        const crowdMeta = crowd.isCommunity
+            ? `${crowd.reportCount} report${crowd.reportCount === 1 ? "" : "s"} · ${new Date(crowd.latestReportAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${reportedWaitText}`
+            : `(~${crowd.waitTimeMin}m)`;
+        return (
+            `<span class="station-crowd-badge ${crowd.cssClass}"${stationIdAttribute} title="${crowd.label}: ${crowd.detail}">` +
+            `<span class="crowd-dot" aria-hidden="true"></span>` +
+            `<span class="crowd-label">${crowd.label}</span>` +
+            `<span class="crowd-time">${crowdMeta}</span>` +
+            `</span>`
+        );
+    };
+
+    const refreshRenderedCrowdDisplays = () => {
+        document.querySelectorAll(".station-crowd-badge[data-crowd-station-id]").forEach((badge) => {
+            const station = crowdStationsById.get(badge.dataset.crowdStationId);
+            if (!station) return;
+            const replacement = document.createElement("span");
+            replacement.innerHTML = createCrowdBadgeHtml(getStationCrowdDisplay(station), station);
+            if (replacement.firstElementChild) badge.replaceWith(replacement.firstElementChild);
+        });
+
+        const updatedMarkers = new Set();
+        [...stations, ...routeStations, ...favoriteStations, ...recentlyViewedStations].forEach((station) => {
+            const marker = station.marker;
+            if (!marker
+                || updatedMarkers.has(marker)
+                || !station.markerClusterGroup
+                || !station.markerClusterGroup.hasLayer(marker)) {
+                return;
+            }
+            updatedMarkers.add(marker);
+            const nextIcon = createStationMarkerIcon(station);
+            const currentIcon = marker.options.icon;
+            const currentIconHtml = currentIcon && currentIcon.options && currentIcon.options.html;
+            if (currentIconHtml !== nextIcon.options.html) {
+                marker.setIcon(nextIcon);
+                setStationMarkerSelected(station, selectedStation === station);
+            }
+        });
+
+        if (selectedStation && detailsCrowdDetail) {
+            detailsCrowdDetail.textContent = getStationCrowdDisplay(selectedStation).detail;
+        }
+        if (currentNavStation && gmapsModalCrowdSummary) {
+            const crowd = getStationCrowdDisplay(currentNavStation);
+            gmapsModalCrowdSummary.textContent = `${crowd.label} • ${crowd.detail}`;
+        }
+    };
+
+    const fetchRecentCommunityCrowdReports = async () => {
+        const supabaseClient = window.smartPetrolSupabase;
+        const authReady = window.smartPetrolSupabaseAuthReady;
+        if (!supabaseClient || !authReady || typeof authReady.then !== "function") {
+            throw new Error("Supabase authentication is not available.");
+        }
+
+        const session = await authReady;
+        if (!session || !session.user) {
+            throw new Error("Supabase authentication did not provide a valid session.");
+        }
+
+        const requestedAt = Date.now();
+        const cutoff = new Date(requestedAt - (60 * 60 * 1000)).toISOString();
+        const upperBound = new Date(requestedAt).toISOString();
+        const pageSize = 1000;
+        const reports = [];
+        let offset = 0;
+
+        while (true) {
+            const { data, error } = await supabaseClient
+                .from("crowd_reports")
+                .select("id,station_id,crowd_level,created_at,wait_minutes")
+                .gte("created_at", cutoff)
+                .lte("created_at", upperBound)
+                .order("id", { ascending: true })
+                .range(offset, offset + pageSize - 1);
+            if (error) throw error;
+            if (!Array.isArray(data)) {
+                throw new Error("Supabase returned an invalid crowd report response.");
+            }
+
+            reports.push(...data);
+            if (data.length < pageSize) return reports;
+            offset += pageSize;
+        }
+    };
+
+    const refreshCommunityCrowdReports = async ({ force = false } = {}) => {
+        if (isCommunityCrowdRefreshInProgress) {
+            if (force) communityCrowdRefreshQueued = true;
+            return;
+        }
+
+        const now = Date.now();
+        if (!force
+            && (now - lastSuccessfulCommunityCrowdRefreshAt < communityCrowdRefreshThrottleMs
+                || (communityCrowdLoadState === "error"
+                    && now - lastCommunityCrowdRefreshAttemptAt < communityCrowdRefreshFailureCooldownMs))) {
+            return;
+        }
+
+        isCommunityCrowdRefreshInProgress = true;
+        lastCommunityCrowdRefreshAttemptAt = now;
+        try {
+            recentCommunityCrowdReports = await fetchRecentCommunityCrowdReports();
+            communityCrowdLoadState = "ready";
+            lastSuccessfulCommunityCrowdRefreshAt = Date.now();
+        } catch (error) {
+            communityCrowdLoadState = "error";
+            console.error("Could not refresh recent community crowd reports:", error);
+        } finally {
+            isCommunityCrowdRefreshInProgress = false;
+            communityCrowdSummaries.clear();
+            aggregateCommunityCrowdReports(recentCommunityCrowdReports, Date.now())
+                .forEach((summary, stationId) => communityCrowdSummaries.set(stationId, summary));
+            refreshRenderedCrowdDisplays();
+            if (communityCrowdRefreshQueued) {
+                communityCrowdRefreshQueued = false;
+                void refreshCommunityCrowdReports({ force: true });
+            }
+        }
+    };
+
+    /* ── Google Maps In-App Navigation Engine ───────────────────────────────
+       Embeds an interactive Google Maps turn-by-turn navigation route modal
+       inside the web application without leaving or replacing Leaflet.
+    ───────────────────────────────────────────────────────────────────────── */
+    const buildExternalGoogleMapsUrl = (station, travelMode = "driving") => {
+        let modeParam = "driving";
+        if (travelMode === "w") modeParam = "walking";
+        else if (travelMode === "r") modeParam = "transit";
+        else if (travelMode === "two-wheeler" || travelMode === "b") modeParam = "bicycling";
+        return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${station.latitude},${station.longitude}`)}&travelmode=${modeParam}`;
+    };
+
+    const buildInAppGoogleMapsUrl = (station, travelMode = "d") => {
+        let originLat = 12.9716;
+        let originLon = 77.5946;
+        if (lastStationSearch && isValidCoordinates(lastStationSearch.coordinates)) {
+            originLat = lastStationSearch.coordinates.latitude;
+            originLon = lastStationSearch.coordinates.longitude;
+        } else if (recommendationOrigin && isValidCoordinates(recommendationOrigin)) {
+            originLat = recommendationOrigin.latitude;
+            originLon = recommendationOrigin.longitude;
+        }
+
+        const destLat = station.latitude;
+        const destLon = station.longitude;
+
+        let dirflg = "d";
+        if (travelMode === "w") dirflg = "w";
+        else if (travelMode === "r") dirflg = "r";
+        else if (travelMode === "two-wheeler" || travelMode === "b") dirflg = "d";
+        else dirflg = "d";
+
+        return `https://maps.google.com/maps?saddr=${originLat},${originLon}&daddr=${destLat},${destLon}&dirflg=${dirflg}&output=embed`;
+    };
+
+    const openInAppGoogleMaps = (station, travelMode = "d") => {
+        if (!station) return;
+        currentNavStation = station;
+        currentNavTravelMode = travelMode;
+
+        if (gmapsModalTitle) {
+            gmapsModalTitle.textContent = station.nameAvailable === false
+                ? (station.category === "petrol" ? "Petrol Station" : "EV Charging Station")
+                : station.name;
+        }
+        if (gmapsModalAddress) {
+            gmapsModalAddress.textContent = station.address;
+        }
+        if (gmapsModal) {
+            gmapsModal.classList.toggle("is-ev", station.category === "ev");
+        }
+        if (gmapsModalCategory) {
+            gmapsModalCategory.textContent = station.category === "petrol" ? "Petrol Station" : "EV Charging Station";
+            gmapsModalCategory.className = `gmaps-modal-category ${station.category}`;
+        }
+
+        const crowd = getStationCrowdDisplay(station);
+        if (gmapsModalCrowdBadge) {
+            gmapsModalCrowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+        }
+        if (gmapsModalCrowdSummary) {
+            gmapsModalCrowdSummary.textContent = `${crowd.label} • ${crowd.detail}`;
+        }
+        if (gmapsModalDistance) {
+            gmapsModalDistance.textContent = Number.isFinite(station.distanceKm)
+                ? `Approx. ${formatDistance(station.distanceKm)} from selected location`
+                : "Distance calculated via GPS";
+        }
+
+        gmapsModeButtons.forEach((btn) => {
+            const isActive = btn.dataset.mode === travelMode;
+            btn.classList.toggle("is-active", isActive);
+            btn.setAttribute("aria-pressed", String(isActive));
+        });
+
+        if (gmapsOpenAppBtn) {
+            gmapsOpenAppBtn.href = buildExternalGoogleMapsUrl(station, travelMode);
+            gmapsOpenAppBtn.setAttribute("aria-label", `Open directions to ${station.name} in Google Maps app`);
+        }
+
+        if (gmapsIframeLoader) {
+            gmapsIframeLoader.classList.remove("is-hidden");
+        }
+
+        if (gmapsIframe) {
+            const mapEmbedUrl = buildInAppGoogleMapsUrl(station, travelMode);
+            gmapsIframe.onload = () => {
+                if (gmapsIframeLoader) gmapsIframeLoader.classList.add("is-hidden");
+            };
+            gmapsIframe.src = mapEmbedUrl;
+        }
+
+        if (gmapsModalBackdrop) {
+            gmapsModalBackdrop.hidden = false;
+            void gmapsModalBackdrop.offsetWidth;
+            gmapsModalBackdrop.classList.add("is-open");
+            document.body.style.overflow = "hidden";
+        }
+    };
+
+    const closeInAppGoogleMaps = () => {
+        if (!gmapsModalBackdrop) return;
+        gmapsModalBackdrop.classList.remove("is-open");
+        document.body.style.overflow = "";
+        window.setTimeout(() => {
+            gmapsModalBackdrop.hidden = true;
+            if (gmapsIframe) gmapsIframe.src = "about:blank";
+            currentNavStation = null;
+        }, 280);
+    };
 
     const renderComparisonPanel = () => {
         comparePanel.hidden = comparedStations.length === 0;
@@ -771,7 +1772,11 @@ function initStationDiscovery() {
                 renderComparisonPanel();
                 syncCompareButtons();
             });
-            header.append(name, removeButton);
+
+            const crowd = getStationCrowdDisplay(station);
+            const crowdBadge = document.createElement("div");
+            crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+            header.append(name, crowdBadge.firstElementChild || crowdBadge, removeButton);
 
             const category = document.createElement("span");
             category.className = `station-comparison-category ${station.category}`;
@@ -793,12 +1798,11 @@ function initStationDiscovery() {
                 fields.appendChild(field);
             });
 
-            const directions = document.createElement("a");
+            const directions = document.createElement("button");
             directions.className = "station-comparison-directions";
-            directions.href = getDirectionsUrl(station);
-            directions.target = "_blank";
-            directions.rel = "noopener noreferrer";
+            directions.type = "button";
             directions.textContent = "Get directions";
+            directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
 
             const actions = document.createElement("div");
             actions.className = "station-comparison-actions";
@@ -857,6 +1861,11 @@ function initStationDiscovery() {
         category.textContent = station.category === "petrol" ? "Petrol station" : "EV charging station";
         popup.appendChild(category);
 
+        const crowd = getStationCrowdDisplay(station);
+        const crowdBadge = document.createElement("div");
+        crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+        popup.appendChild(crowdBadge.firstElementChild || crowdBadge);
+
         const address = document.createElement("span");
         address.className = "discovery-popup-address";
         address.textContent = station.address;
@@ -871,12 +1880,11 @@ function initStationDiscovery() {
             : "Distance unavailable";
         popup.appendChild(distance);
 
-        const directions = document.createElement("a");
+        const directions = document.createElement("button");
         directions.className = "discovery-popup-directions";
-        directions.href = getDirectionsUrl(station);
-        directions.target = "_blank";
-        directions.rel = "noopener noreferrer";
-        directions.textContent = "Open directions";
+        directions.type = "button";
+        directions.textContent = "Open in-app directions";
+        directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
         popup.appendChild(directions);
         return popup;
     };
@@ -885,9 +1893,13 @@ function initStationDiscovery() {
         const icon = station.category === "petrol"
             ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14M8 7h4v4H8zM15 8h2l2 2v7a2 2 0 0 0 2 2"/></svg>'
             : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 2-8 12h6l-1 8 9-13h-6l1-7z"/></svg>';
+        const crowd = getStationCrowdDisplay(station);
+        const crowdIndicator = crowd.isCommunity
+            ? `<span class="station-marker-crowd ${crowd.cssClass}" aria-hidden="true"></span>`
+            : "";
         return L.divIcon({
             className: "station-marker-icon",
-            html: `<span class="station-marker ${station.category}" aria-hidden="true">${icon}</span>`,
+            html: `<span class="station-marker ${station.category}" aria-hidden="true">${icon}${crowdIndicator}</span>`,
             iconSize: [40, 48],
             iconAnchor: [20, 46],
             popupAnchor: [0, -43]
@@ -907,6 +1919,7 @@ function initStationDiscovery() {
             setStationMarkerSelected(selectedStation, false);
         }
         selectedStation = station;
+        void refreshCommunityCrowdReports();
         resetStationReportForm(station);
         recordRecentlyViewedStation(station);
         detailsName.textContent = station.name;
@@ -921,8 +1934,25 @@ function initStationDiscovery() {
                     ? `Approximately ${formatDistance(station.distanceKm)} from ${station.distanceReference}`
                     : `Approximately ${formatDistance(station.distanceKm)} from your search location`
             : "Distance unavailable";
-        detailsDirections.href = getDirectionsUrl(station);
-        detailsDirections.setAttribute("aria-label", `Get directions to ${station.name}`);
+
+        const crowd = getStationCrowdDisplay(station);
+        if (detailsCrowd) {
+            detailsCrowd.innerHTML = createCrowdBadgeHtml(crowd, station);
+        }
+        if (detailsCrowdDetail) {
+            detailsCrowdDetail.textContent = crowd.detail;
+        }
+        if (detailsCrowdRow) {
+            detailsCrowdRow.hidden = false;
+        }
+
+        if (detailsDirections) {
+            detailsDirections.setAttribute("aria-label", `Get directions to ${station.name}`);
+            detailsDirections.onclick = (event) => {
+                event.preventDefault();
+                openInAppGoogleMaps(station, "d");
+            };
+        }
         detailsFavoriteButton.dataset.stationId = station.id;
         detailsFavoriteButton.dataset.stationName = station.name;
         syncFavoriteButtons();
@@ -969,15 +1999,51 @@ function initStationDiscovery() {
         return name;
     };
 
+    const hasAvailableStationName = (station) => {
+        const name = station && typeof station.name === "string" ? station.name.trim() : "";
+        return Boolean(name)
+            && station.nameAvailable !== false
+            && name !== "Unnamed petrol station"
+            && name !== "Unnamed EV charging station";
+    };
+
     const setStationReportStatus = (message, state) => {
         reportStatus.textContent = message;
         reportStatus.classList.toggle("is-error", state === "error");
         reportStatus.classList.toggle("is-success", state === "success");
     };
 
+    const setCrowdReportStatus = (message, state) => {
+        crowdReportStatus.textContent = message;
+        crowdReportStatus.classList.toggle("is-error", state === "error");
+        crowdReportStatus.classList.toggle("is-success", state === "success");
+    };
+
     const closeStationReportForm = () => {
         if (reportModal.open) reportModal.close();
         reportIssueButton.setAttribute("aria-expanded", "false");
+    };
+
+    const closeCrowdReportForm = () => {
+        if (crowdReportModal.open) crowdReportModal.close();
+        crowdReportButton.setAttribute("aria-expanded", "false");
+        crowdReportStation = null;
+    };
+
+    const resetCrowdReportForm = (station) => {
+        crowdReportForm.reset();
+        crowdReportStation = station;
+        crowdReportWasSubmitted = false;
+        crowdReportModal.classList.toggle("petrol", Boolean(station && station.category === "petrol"));
+        crowdReportStationName.textContent = station && typeof station.name === "string" && station.name.trim()
+            ? station.name.trim()
+            : "Name not listed in OpenStreetMap";
+        const nameAvailable = hasAvailableStationName(station);
+        crowdReportSubmitButton.disabled = !nameAvailable;
+        setCrowdReportStatus(
+            nameAvailable ? "" : "This station has no real name listed in OpenStreetMap, so a crowd report cannot be submitted.",
+            nameAvailable ? "" : "error"
+        );
     };
 
     const resetStationReportForm = (station) => {
@@ -1066,6 +2132,92 @@ function initStationDiscovery() {
         }
         stationReportForm.reset();
         setStationReportStatus("Report saved on this device only. It has not been sent to OpenStreetMap.", "success");
+    };
+
+    const submitCrowdReport = async (event) => {
+        event.preventDefault();
+        if (crowdReportIsSubmitting || crowdReportWasSubmitted) return;
+
+        const station = crowdReportStation;
+        if (!station || station !== selectedStation) {
+            setCrowdReportStatus("The selected station changed. Close this dialog and open it again from the station details.", "error");
+            return;
+        }
+
+        if (typeof station.id !== "string"
+            || !favoriteIdPattern.test(station.id)
+            || !["petrol", "ev"].includes(station.category)) {
+            setCrowdReportStatus("This station's OpenStreetMap identity could not be verified.", "error");
+            return;
+        }
+
+        if (!hasAvailableStationName(station)) {
+            crowdReportSubmitButton.disabled = true;
+            setCrowdReportStatus("This station has no real name listed in OpenStreetMap, so a crowd report cannot be submitted.", "error");
+            return;
+        }
+
+        const crowdLevel = crowdReportLevel.value;
+        if (!["low", "moderate", "high"].includes(crowdLevel)) {
+            setCrowdReportStatus("Choose a crowd level before submitting.", "error");
+            crowdReportLevel.focus();
+            return;
+        }
+
+        const waitMinutesInput = crowdReportWaitMinutes.value.trim();
+        let waitMinutes;
+        if (waitMinutesInput !== "") {
+            waitMinutes = Number(waitMinutesInput);
+            if (!Number.isInteger(waitMinutes) || waitMinutes < 0 || waitMinutes > 180) {
+                setCrowdReportStatus("Enter a whole-number wait time from 0 to 180 minutes, or leave it blank.", "error");
+                crowdReportWaitMinutes.focus();
+                return;
+            }
+        }
+
+        const supabaseClient = window.smartPetrolSupabase;
+        const authReady = window.smartPetrolSupabaseAuthReady;
+        if (!supabaseClient || !authReady || typeof authReady.then !== "function") {
+            setCrowdReportStatus("Crowd reports are unavailable because Supabase authentication is not ready.", "error");
+            return;
+        }
+
+        const report = {
+            station_id: station.id,
+            station_name: station.name.trim(),
+            station_type: station.category,
+            crowd_level: crowdLevel
+        };
+        if (waitMinutesInput !== "") {
+            report.wait_minutes = waitMinutes;
+        }
+
+        crowdReportIsSubmitting = true;
+        crowdReportSubmitButton.disabled = true;
+        setCrowdReportStatus("Submitting crowd report...", "");
+        try {
+            const session = await authReady;
+            if (!session || !session.user) {
+                throw new Error("Supabase authentication did not provide a valid session.");
+            }
+
+            const { error } = await supabaseClient
+                .from("crowd_reports")
+                .insert(report);
+            if (error) {
+                throw error;
+            }
+
+            crowdReportWasSubmitted = true;
+            setCrowdReportStatus("Crowd report submitted successfully. Thank you.", "success");
+            void refreshCommunityCrowdReports({ force: true });
+        } catch (error) {
+            console.error("Could not submit community crowd report:", error);
+            setCrowdReportStatus("Could not submit the crowd report. Check your connection and try again.", "error");
+        } finally {
+            crowdReportIsSubmitting = false;
+            crowdReportSubmitButton.disabled = crowdReportWasSubmitted;
+        }
     };
 
     const normalizeRecentlyViewedStation = (record) => {
@@ -1392,16 +2544,19 @@ function initStationDiscovery() {
             const distance = document.createElement("span");
             distance.className = "station-favorite-distance";
             distance.textContent = getFavoriteDistanceLabel(station);
-            selectButton.append(name, category, address, distance);
+
+            const crowd = getStationCrowdDisplay(station);
+            const crowdBadge = document.createElement("div");
+            crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+            selectButton.append(name, category, crowdBadge.firstElementChild || crowdBadge, address, distance);
 
             const actions = document.createElement("div");
             actions.className = "station-favorite-actions";
-            const directions = document.createElement("a");
+            const directions = document.createElement("button");
             directions.className = "station-favorite-directions";
-            directions.href = getDirectionsUrl(station);
-            directions.target = "_blank";
-            directions.rel = "noopener noreferrer";
+            directions.type = "button";
             directions.textContent = "Get directions";
+            directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
             actions.append(directions, createFavoriteButton(station, "station-favorite-toggle station-favorite-remove"));
 
             item.append(selectButton, actions);
@@ -1606,7 +2761,7 @@ function initStationDiscovery() {
             favorite.marker = L.marker([favorite.latitude, favorite.longitude], {
                 icon: createStationMarkerIcon(favorite),
                 title: favorite.name
-            }).bindPopup(createPopup(favorite));
+            }).bindPopup(() => createPopup(favorite));
             favorite.marker.stationCategory = favorite.category;
             favorite.marker.station = favorite;
             favorite.markerClusterGroup = favoriteStationLayer;
@@ -1638,7 +2793,7 @@ function initStationDiscovery() {
             station.marker = L.marker([station.latitude, station.longitude], {
                 icon: createStationMarkerIcon(station),
                 title: station.name
-            }).bindPopup(createPopup(station));
+            }).bindPopup(() => createPopup(station));
             station.marker.stationCategory = station.category;
             station.marker.station = station;
             station.markerClusterGroup = recentlyViewedStationLayer;
@@ -1695,7 +2850,11 @@ function initStationDiscovery() {
             const distance = document.createElement("span");
             distance.className = "station-dist";
             distance.textContent = `Approx. ${formatDistance(station.distanceKm)} away`;
-            top.append(badge, distance);
+
+            const crowd = getStationCrowdDisplay(station);
+            const crowdBadge = document.createElement("div");
+            crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+            top.append(badge, crowdBadge.firstElementChild || crowdBadge, distance);
 
             const selectButton = document.createElement("button");
             selectButton.className = "station-card-select";
@@ -1709,12 +2868,11 @@ function initStationDiscovery() {
 
             const footer = document.createElement("div");
             footer.className = "card-footer";
-            const directions = document.createElement("a");
+            const directions = document.createElement("button");
             directions.className = "discovery-result-directions";
-            directions.href = getDirectionsUrl(station);
-            directions.target = "_blank";
-            directions.rel = "noopener noreferrer";
+            directions.type = "button";
             directions.textContent = "Get directions";
+            directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
             footer.append(
                 directions,
                 createCompareButton(station),
@@ -1759,7 +2917,7 @@ function initStationDiscovery() {
             station.marker = L.marker([station.latitude, station.longitude], {
                 icon: createStationMarkerIcon(station),
                 title: station.name
-            }).bindPopup(createPopup(station));
+            }).bindPopup(() => createPopup(station));
             station.marker.stationCategory = station.category;
             station.marker.station = station;
             station.markerClusterGroup = markerLayer;
@@ -1788,6 +2946,11 @@ function initStationDiscovery() {
             category.textContent = station.category === "petrol" ? "Petrol" : "EV charging";
             detailsButton.appendChild(category);
 
+            const crowd = getStationCrowdDisplay(station);
+            const crowdBadge = document.createElement("div");
+            crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+            detailsButton.appendChild(crowdBadge.firstElementChild || crowdBadge);
+
             const address = document.createElement("span");
             address.className = "discovery-result-address";
             address.textContent = station.address;
@@ -1797,12 +2960,11 @@ function initStationDiscovery() {
             distance.className = "discovery-result-distance";
             distance.textContent = `Approx. ${formatDistance(station.distanceKm)}`;
 
-            const directions = document.createElement("a");
+            const directions = document.createElement("button");
             directions.className = "discovery-result-directions";
-            directions.href = getDirectionsUrl(station);
-            directions.target = "_blank";
-            directions.rel = "noopener noreferrer";
+            directions.type = "button";
             directions.textContent = "Directions";
+            directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
 
             const compareButton = createCompareButton(station);
             compareButton.classList.add("discovery-result-compare");
@@ -1977,6 +3139,10 @@ function initStationDiscovery() {
             const name = document.createElement("h4");
             name.textContent = station.name;
 
+            const crowd = getStationCrowdDisplay(station);
+            const crowdBadge = document.createElement("div");
+            crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+
             const address = document.createElement("p");
             address.className = "station-recommendation-address";
             address.textContent = station.address;
@@ -2010,15 +3176,14 @@ function initStationDiscovery() {
                 selectStation(station);
             });
 
-            const directions = document.createElement("a");
+            const directions = document.createElement("button");
             directions.className = "station-recommendation-directions";
-            directions.href = getDirectionsUrl(station);
-            directions.target = "_blank";
-            directions.rel = "noopener noreferrer";
+            directions.type = "button";
             directions.textContent = "Get directions";
+            directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
 
             actions.append(viewOnMap, directions);
-            item.append(category, name, address, distance, actions);
+            item.append(category, name, crowdBadge.firstElementChild || crowdBadge, address, distance, actions);
             recommendationList.appendChild(item);
         });
     };
@@ -2089,8 +3254,8 @@ function initStationDiscovery() {
         overpassController = new AbortController();
         const controller = overpassController;
         const categorySearches = [
-            { amenity: "fuel", label: "Petrol" },
-            { amenity: "charging_station", label: "EV" }
+            { amenity: "fuel", label: "Petrol", category: "petrol" },
+            { amenity: "charging_station", label: "EV", category: "ev" }
         ];
 
         lastStationSearch = {
@@ -2122,16 +3287,19 @@ function initStationDiscovery() {
         try {
             const responses = await Promise.allSettled(categorySearches.map(async (categorySearch) => {
                 const query = buildStationQuery(categorySearch.amenity, coordinates, localityArea);
-                const result = await awaitWithSignal(
-                    fetchOverpassData(query, () => {
+                const result = await fetchOverpassData(
+                    query,
+                    () => {
                         if (searchId !== activeSearchId) return;
                         setStatus(`OpenStreetMap is busy. Retrying the ${categorySearch.label} search on a backup server...`, "loading");
                         setFeedStatus(`Retrying the ${categorySearch.label} station search on a backup server...`, "loading");
-                    }, { forceRefresh }),
+                    },
+                    { forceRefresh },
                     controller.signal
                 );
                 return {
                     label: categorySearch.label,
+                    category: categorySearch.category,
                     data: result.data,
                     source: result.source,
                     fetchedAt: result.fetchedAt
@@ -2143,16 +3311,78 @@ function initStationDiscovery() {
                 if (response.status === "rejected") {
                     failed.push({
                         label: categorySearches[index].label,
+                        category: categorySearches[index].category,
                         error: response.reason
                     });
                 }
                 return failed;
             }, []);
+            const successfulCategoryResults = responses
+                .filter((response) => response.status === "fulfilled")
+                .map((response) => response.value);
+            successfulCategoryResults.forEach((result) => {
+                const categoryStations = normalizeStations(result.data.elements, coordinates, localityArea)
+                    .filter((station) => station.category === result.category);
+                categoryStations.forEach((station) => {
+                    station.distanceContext = "search";
+                    station.distanceReference = locationLabel;
+                });
+                stationCategoryResults[result.category] = {
+                    stations: categoryStations,
+                    source: result.source,
+                    fetchedAt: result.fetchedAt,
+                    locationLabel
+                };
+            });
+
+            if (successfulCategoryResults.length) {
+                const uniqueStations = new Map();
+                ["petrol", "ev"].forEach((category) => {
+                    const categoryResult = stationCategoryResults[category];
+                    if (!categoryResult) return;
+                    categoryResult.stations.forEach((station) => {
+                        uniqueStations.set(station.id, station);
+                    });
+                });
+                stations = Array.from(uniqueStations.values());
+                recommendationOrigin = coordinates;
+                recommendationLocationLabel = locationLabel;
+                removeRecentlyViewedMarkersWithCurrentStation(stations);
+                removeFavoriteMarkersWithCurrentStation(stations);
+                hasStationResponse = true;
+                analyticsSearchContext = {
+                    label: localityArea
+                        ? `${locationLabel}, Bengaluru`
+                        : `Near ${locationLabel} in Bengaluru (10 km search radius)`
+                };
+                renderResults();
+                renderRecommendations();
+            }
+            updateStationDataTransparency(successfulCategoryResults, failedSearches);
+
             if (failedSearches.length) {
                 const failureSummary = failedSearches.length === categorySearches.length
-                    ? getOverpassErrorMessage(failedSearches[0].error)
-                    : `${failedSearches.map((failure) => failure.label).join(" and ")} station search failed. ${getOverpassErrorMessage(failedSearches[0].error)}`;
-                const errorMessage = `${failureSummary} Previously loaded station markers are still shown.`;
+                    ? `${failedSearches.map((failure) => failure.label).join(" and ")} station searches failed.`
+                    : `${failedSearches.map((failure) => failure.label).join(" and ")} station search failed.`;
+                const categoryOutcomes = failedSearches.map((failure) => (
+                    stationCategoryResults[failure.category]
+                        ? `Previously loaded ${failure.label} results from ${stationCategoryResults[failure.category].locationLabel || "an earlier search"} remain visible and were not updated.`
+                        : `No previous ${failure.label} results are available.`
+                ));
+                const successfulCategoryMessages = successfulCategoryResults.map((result) => (
+                    result.source === "cache"
+                        ? `${result.label} results loaded from the 5-minute cache.`
+                        : `${result.label} results freshly fetched from OpenStreetMap.`
+                ));
+                const failureDetails = Array.from(new Set(
+                    failedSearches.map((failure) => getOverpassErrorMessage(failure.error))
+                )).join(" ");
+                const errorMessage = [
+                    failureSummary,
+                    ...successfulCategoryMessages,
+                    ...categoryOutcomes,
+                    failureDetails
+                ].join(" ");
                 failedSearches.forEach((failure) => {
                     const error = failure.error || {};
                     console.error(
@@ -2162,34 +3392,10 @@ function initStationDiscovery() {
                 });
                 setStatus(errorMessage, "error");
                 setFeedStatus(errorMessage, "error");
-                setStationDataFetchFailure(forceRefresh);
                 if (retryButton) retryButton.hidden = false;
                 return;
             }
 
-            const successfulCategoryResults = responses.map((response) => response.value);
-            const elements = successfulCategoryResults.reduce((allElements, result) => (
-                allElements.concat(result.data.elements)
-            ), []);
-            clearStationResults();
-            stations = normalizeStations(elements, coordinates, localityArea);
-            stations.forEach((station) => {
-                station.distanceContext = "search";
-                station.distanceReference = locationLabel;
-            });
-            recommendationOrigin = coordinates;
-            recommendationLocationLabel = locationLabel;
-            removeRecentlyViewedMarkersWithCurrentStation(stations);
-            removeFavoriteMarkersWithCurrentStation(stations);
-            hasStationResponse = true;
-            analyticsSearchContext = {
-                label: localityArea
-                    ? `${locationLabel}, Bengaluru`
-                    : `Near ${locationLabel} in Bengaluru (10 km search radius)`
-            };
-            renderResults();
-            renderRecommendations();
-            updateStationDataTransparency(successfulCategoryResults);
             const resultLocation = localityArea
                 ? `in ${locationLabel}, Bengaluru`
                 : `near ${locationLabel} in Bengaluru`;
@@ -2213,11 +3419,6 @@ function initStationDiscovery() {
     const geocodeLocation = async (query, searchId, selectedLocality) => {
         geocodeController = new AbortController();
         const controller = geocodeController;
-        let timedOut = false;
-        const timeoutId = window.setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-        }, 15000);
         const params = new URLSearchParams({
             format: "jsonv2",
             limit: "5",
@@ -2227,21 +3428,25 @@ function initStationDiscovery() {
             viewbox: `${bengaluruBoundary.bounds.west},${bengaluruBoundary.bounds.north},${bengaluruBoundary.bounds.east},${bengaluruBoundary.bounds.south}`,
             bounded: "1"
         });
+        const requestUrl = `${nominatimEndpoint}?${params}`;
 
         setStatus(`Looking up ${query}...`, "loading");
         setFeedStatus(`Looking up ${query} within Bengaluru on OpenStreetMap...`, "loading");
         try {
-            if (!await waitForNominatimSlot(controller.signal)) return;
-            const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
-                signal: controller.signal
-            });
-            if (!response.ok) {
-                throw new Error(`OpenStreetMap location search returned HTTP ${response.status}.`);
-            }
-            const matches = await response.json();
+            const matches = await requestNominatim(requestUrl, controller.signal);
             if (searchId !== activeSearchId) return;
             if (!Array.isArray(matches) || !matches.length) {
-                const message = `No matching locality was found within Bengaluru, Karnataka for "${query}". Choose a Bengaluru locality and try again.`;
+                const retainedLocations = Array.from(new Set(
+                    ["petrol", "ev"]
+                        .map((category) => stationCategoryResults[category])
+                        .filter((result) => result && result.stations.length > 0)
+                        .map((result) => result.locationLabel)
+                        .filter(Boolean)
+                ));
+                const retainedResultsMessage = stations.length
+                    ? ` Previously loaded station results${retainedLocations.length ? ` from ${retainedLocations.join(", ")}` : ""} remain visible; they are not results for this search.`
+                    : "";
+                const message = `No matching locality was found within Bengaluru, Karnataka for "${query}". Choose a Bengaluru locality and try again.${retainedResultsMessage}`;
                 setStatus(message, "error");
                 setFeedStatus(message, "error");
                 return;
@@ -2314,15 +3519,13 @@ function initStationDiscovery() {
                 longitude: coordinates.longitude
             }, selectedLocality || match.display_name || query, searchId, localityArea);
         } catch (error) {
-            if (searchId !== activeSearchId || (error && error.name === "AbortError" && !timedOut)) return;
+            if (searchId !== activeSearchId || (error && error.name === "AbortError")) return;
             console.error("OpenStreetMap location search failed:", error);
-            const errorMessage = timedOut
+            const errorMessage = error && error.isTimeout
                 ? "Location search timed out. Please try again."
                 : "Could not search OpenStreetMap for that place. Check your connection and try again.";
             setStatus(errorMessage, "error");
             setFeedStatus(errorMessage, "error");
-        } finally {
-            window.clearTimeout(timeoutId);
         }
     };
 
@@ -2339,17 +3542,7 @@ function initStationDiscovery() {
             viewbox: `${bengaluruBoundary.bounds.west},${bengaluruBoundary.bounds.north},${bengaluruBoundary.bounds.east},${bengaluruBoundary.bounds.south}`,
             bounded: "1"
         });
-        if (!await waitForNominatimSlot(signal)) {
-            throw new Error("The Bengaluru locality lookup was cancelled.");
-        }
-        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal });
-        if (!response.ok) {
-            throw new Error(`OpenStreetMap locality search returned HTTP ${response.status}.`);
-        }
-        const matches = await response.json();
-        if (!Array.isArray(matches)) {
-            throw new Error("OpenStreetMap returned an invalid locality response.");
-        }
+        const matches = await requestNominatim(`${nominatimEndpoint}?${params}`, signal);
 
         const localityTypes = ["suburb", "neighbourhood", "quarter", "locality", "town", "village", "hamlet"];
         const normalizePlaceName = (value) => String(value || "")
@@ -2531,7 +3724,7 @@ function initStationDiscovery() {
             station.marker = L.marker([station.latitude, station.longitude], {
                 icon: createStationMarkerIcon(station),
                 title: station.name
-            }).bindPopup(createPopup(station));
+            }).bindPopup(() => createPopup(station));
             station.marker.stationCategory = station.category;
             station.marker.station = station;
             station.markerClusterGroup = routeStationLayer;
@@ -2556,21 +3749,25 @@ function initStationDiscovery() {
             const category = document.createElement("span");
             category.className = `route-station-category ${station.category}`;
             category.textContent = station.category === "petrol" ? "Petrol" : "EV charging";
+
+            const crowd = getStationCrowdDisplay(station);
+            const crowdBadge = document.createElement("div");
+            crowdBadge.innerHTML = createCrowdBadgeHtml(crowd, station);
+
             const address = document.createElement("span");
             address.className = "route-station-address";
             address.textContent = station.address;
-            detailsButton.append(name, category, address);
+            detailsButton.append(name, category, crowdBadge.firstElementChild || crowdBadge, address);
 
             const distance = document.createElement("span");
             distance.className = "route-station-distance";
             distance.textContent = `Approx. ${formatDistance(station.distanceKm)} from route`;
 
-            const directions = document.createElement("a");
+            const directions = document.createElement("button");
             directions.className = "route-station-directions";
-            directions.href = getDirectionsUrl(station);
-            directions.target = "_blank";
-            directions.rel = "noopener noreferrer";
+            directions.type = "button";
             directions.textContent = "Get directions";
+            directions.addEventListener("click", () => openInAppGoogleMaps(station, "d"));
 
             const actions = document.createElement("div");
             actions.className = "route-station-actions";
@@ -2687,12 +3884,14 @@ function initStationDiscovery() {
 
             setRouteStatus(`Route displayed. Searching OpenStreetMap for stations within ${routeStationRadiusMeters} m...`, "loading");
             if (!await waitForRouteStationSlot(controller.signal)) return;
-            const stationResult = await awaitWithSignal(
-                fetchOverpassData(buildRouteStationQuery(routePoints), () => {
+            const stationResult = await fetchOverpassData(
+                buildRouteStationQuery(routePoints),
+                () => {
                     if (searchId === activeRouteSearchId) {
                         setRouteStatus("OpenStreetMap is busy. Retrying route stations on a backup server...", "loading");
                     }
-                }),
+                },
+                {},
                 controller.signal
             );
             if (searchId !== activeRouteSearchId) return;
@@ -2738,38 +3937,57 @@ function initStationDiscovery() {
         const searchId = beginSearch();
         localitySelect.value = "";
         locationInput.value = "";
-        if (!navigator.geolocation) {
-            const message = "Geolocation is not available in this browser. Search a Bengaluru locality instead.";
-            setStatus(message, "error");
-            setFeedStatus(message, "error");
-            return;
-        }
 
         setStatus("Requesting permission to use your location...", "loading");
         setFeedStatus("Requesting permission to use your location...", "loading");
+
+        const locationOptions = {
+            enableHighAccuracy: true,
+            maximumAge: 30000,
+            timeout: 20000
+        };
+
+        const handleSuccess = (position) => {
+            if (searchId !== activeSearchId) return;
+
+            fetchNearbyStations({
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude
+            }, "your location", searchId);
+        };
+
+        const handleError = (error) => {
+            if (searchId !== activeSearchId) return;
+
+            const message = error.code === 1
+                ? "Location permission was denied. Search a Bengaluru locality instead."
+                : error.code === 3
+                    ? "Your location could not be found in time. Search a Bengaluru locality instead."
+                    : "Your location could not be determined. Check Location settings or search a Bengaluru locality instead.";
+
+            setStatus(message, "error");
+            setFeedStatus(message, "error");
+        };
+
+        if (window.NativeLocation?.isNative) {
+            window.NativeLocation.getCurrentPosition(locationOptions)
+                .then(handleSuccess)
+                .catch(handleError);
+            return;
+        }
+
+        if (!navigator.geolocation) {
+            handleError({ code: 2 });
+            return;
+        }
+
         navigator.geolocation.getCurrentPosition(
-            (position) => {
-                if (searchId !== activeSearchId) return;
-                fetchNearbyStations({
-                    latitude: position.coords.latitude,
-                    longitude: position.coords.longitude
-                }, "your location", searchId);
-            },
-            (error) => {
-                if (searchId !== activeSearchId) return;
-                const message = error.code === 1
-                    ? "Location permission was denied. Search a Bengaluru locality instead."
-                    : error.code === 3
-                        ? "Your location could not be found in time. Search a Bengaluru locality instead."
-                        : "Your location could not be determined. Search a Bengaluru locality instead.";
-                setStatus(message, "error");
-                setFeedStatus(message, "error");
-            },
-            { enableHighAccuracy: false, maximumAge: 60000, timeout: 12000 }
+            handleSuccess,
+            handleError,
+            locationOptions
         );
     });
-
-    locationForm.addEventListener("submit", (event) => {
+locationForm.addEventListener("submit", (event) => {
         event.preventDefault();
         const query = locationInput.value.trim();
         if (!query) {
@@ -2818,6 +4036,10 @@ function initStationDiscovery() {
     });
     if (retryButton) {
         retryButton.addEventListener("click", () => {
+            if (!bengaluruBoundary) {
+                void loadBengaluruBoundary();
+                return;
+            }
             if (!lastStationSearch) return;
             const searchId = beginSearch();
             fetchNearbyStations(
@@ -2845,14 +4067,42 @@ function initStationDiscovery() {
     });
 
     if (detailsClose) {
-        detailsClose.addEventListener("click", () => {
-            closeStationReportForm();
-            detailsPanel.hidden = true;
-            if (selectedStation && selectedStation.marker) selectedStation.marker.closePopup();
-            selectedStation = null;
-            clearDetailsFavoriteButton();
+        detailsClose.addEventListener("click", closeDetailsPanel);
+    }
+
+    if (detailsDirections) {
+        detailsDirections.addEventListener("click", (event) => {
+            event.preventDefault();
+            if (selectedStation) openInAppGoogleMaps(selectedStation, "d");
         });
     }
+
+    /* ── Google Maps In-App Navigation Modal Controls ─────────────────── */
+    gmapsModeButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+            const mode = button.dataset.mode;
+            if (currentNavStation) {
+                openInAppGoogleMaps(currentNavStation, mode);
+            }
+        });
+    });
+
+    if (gmapsModalClose) {
+        gmapsModalClose.addEventListener("click", closeInAppGoogleMaps);
+    }
+    if (gmapsModalDoneBtn) {
+        gmapsModalDoneBtn.addEventListener("click", closeInAppGoogleMaps);
+    }
+    if (gmapsModalBackdrop) {
+        gmapsModalBackdrop.addEventListener("click", (event) => {
+            if (event.target === gmapsModalBackdrop) closeInAppGoogleMaps();
+        });
+    }
+    window.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && gmapsModalBackdrop && !gmapsModalBackdrop.hidden) {
+            closeInAppGoogleMaps();
+        }
+    });
     detailsFavoriteButton.addEventListener("click", () => {
         if (selectedStation) toggleStationFavorite(selectedStation);
     });
@@ -2874,6 +4124,23 @@ function initStationDiscovery() {
     reportModal.addEventListener("click", (event) => {
         if (event.target === reportModal) closeStationReportForm();
     });
+    crowdReportButton.addEventListener("click", () => {
+        if (!selectedStation || crowdReportIsSubmitting) return;
+        resetCrowdReportForm(selectedStation);
+        crowdReportModal.showModal();
+        crowdReportButton.setAttribute("aria-expanded", "true");
+        crowdReportLevel.focus();
+    });
+    crowdReportCloseButton.addEventListener("click", closeCrowdReportForm);
+    crowdReportCancelButton.addEventListener("click", closeCrowdReportForm);
+    crowdReportModal.addEventListener("close", () => {
+        crowdReportButton.setAttribute("aria-expanded", "false");
+        crowdReportStation = null;
+    });
+    crowdReportModal.addEventListener("click", (event) => {
+        if (event.target === crowdReportModal) closeCrowdReportForm();
+    });
+    crowdReportForm.addEventListener("submit", submitCrowdReport);
     reportIssueType.addEventListener("change", () => {
         reportIssueType.setCustomValidity("");
         setStationReportStatus("", "");
@@ -2912,8 +4179,10 @@ function initStationDiscovery() {
     });
 
     const loadBengaluruBoundary = async () => {
+        if (boundaryController) boundaryController.abort();
+        const requestId = ++boundaryRequestId;
         const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+        boundaryController = controller;
         const params = new URLSearchParams({
             format: "jsonv2",
             q: "Bengaluru, Karnataka, India",
@@ -2921,17 +4190,13 @@ function initStationDiscovery() {
             addressdetails: "1",
             limit: "1"
         });
+        const requestUrl = `${nominatimEndpoint}?${params}`;
+        if (retryButton) retryButton.disabled = true;
         setStatus("Loading the Bengaluru boundary from OpenStreetMap...", "loading");
         setFeedStatus("Loading Bengaluru, Karnataka station boundary...", "loading");
         try {
-            await waitForNominatimSlot();
-            const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
-                signal: controller.signal
-            });
-            if (!response.ok) {
-                throw new Error(`OpenStreetMap Bengaluru boundary lookup returned HTTP ${response.status}.`);
-            }
-            const matches = await response.json();
+            const matches = await requestNominatim(requestUrl, controller.signal);
+            if (requestId !== boundaryRequestId) return;
             const match = Array.isArray(matches) ? matches[0] : null;
             const isBengaluruBoundary = match
                 && match.osm_type === "relation"
@@ -2976,17 +4241,30 @@ function initStationDiscovery() {
             }
             map.setView([center.latitude, center.longitude], 11);
             setSearchAvailability(true);
+            if (retryButton) {
+                retryButton.hidden = true;
+                retryButton.disabled = false;
+                retryButton.textContent = "Retry station search";
+            }
             loadFavoriteStations();
             loadRecentlyViewedStations();
             setStatus("Search a Bengaluru locality or use your location. Results are restricted to Bengaluru, Karnataka.", "");
             setFeedStatus("Only OpenStreetMap petrol and EV stations within Bengaluru are shown. Coverage may be incomplete.", "");
         } catch (error) {
+            if (requestId !== boundaryRequestId) return;
             console.error("Could not load Bengaluru's OpenStreetMap boundary:", error);
             bengaluruBoundary = null;
-            const message = "Could not load Bengaluru's OpenStreetMap boundary. Station search is unavailable; please try again later.";
+            const message = error && error.isTimeout
+                ? "Loading Bengaluru's OpenStreetMap boundary timed out. Station search is unavailable until it can be verified."
+                : "Could not load Bengaluru's OpenStreetMap boundary. Station search is unavailable until it can be verified.";
             setStatus(message, "error");
             setFeedStatus(message, "error");
             setSearchAvailability(false);
+            if (retryButton) {
+                retryButton.hidden = false;
+                retryButton.disabled = false;
+                retryButton.textContent = "Retry Bengaluru boundary";
+            }
             favoriteLoadFailed = true;
             favoriteStatusMessage = "Saved favourites cannot be verified because the Bengaluru boundary could not be loaded.";
             renderFavorites();
@@ -2994,13 +4272,17 @@ function initStationDiscovery() {
             recentlyViewedStatusMessage = "Saved history cannot be verified because the Bengaluru boundary could not be loaded.";
             renderRecentlyViewed();
         } finally {
-            window.clearTimeout(timeoutId);
+            if (requestId === boundaryRequestId) boundaryController = null;
         }
     };
 
     renderFavorites();
     renderRecentlyViewed();
     setSearchAvailability(false);
+    void refreshCommunityCrowdReports();
+    window.setInterval(() => {
+        void refreshCommunityCrowdReports();
+    }, 60 * 1000);
     loadBengaluruBoundary();
 }
 

@@ -466,6 +466,12 @@
                     </section>
                     <div id="discovery-map" class="discovery-map"
                         role="application" aria-label="Map of OpenStreetMap petrol and EV charging stations"></div>
+                    <div class="map-tile-status" id="map-tile-status" hidden>
+                        <p id="map-tile-status-message" role="status" aria-live="polite"></p>
+                        <button class="station-data-refresh" id="retry-map-tiles" type="button">
+                            Retry map tiles
+                        </button>
+                    </div>
 
                     <!-- Interactive Station Details Panel Overlay -->
                     <article class="discovery-station-details" id="discovery-station-details" hidden
@@ -474,6 +480,7 @@
                             <div class="discovery-details-badges">
                                 <span class="discovery-details-kicker">SELECTED STATION</span>
                                 <span class="discovery-details-category" id="discovery-details-category">Petrol Pump</span>
+                                <span class="station-crowd-badge" id="discovery-details-crowd" aria-label="Crowd Level"></span>
                             </div>
                             <button class="discovery-details-close" id="discovery-details-close" type="button"
                                 aria-label="Close station details">&times;</button>
@@ -494,22 +501,34 @@
                                 </svg>
                                 <p class="discovery-details-distance" id="discovery-details-distance"></p>
                             </div>
+                            <div class="discovery-details-row discovery-details-crowd-row" id="discovery-details-crowd-row">
+                                <svg class="discovery-details-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                                    <circle cx="9" cy="7" r="4"></circle>
+                                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                                </svg>
+                                <p class="discovery-details-crowd-detail" id="discovery-details-crowd-detail"></p>
+                            </div>
                         </div>
                         <div class="discovery-details-footer">
-                            <a class="discovery-details-directions" id="discovery-details-directions"
-                                target="_blank" rel="noopener noreferrer">
+                            <button class="discovery-details-directions" id="discovery-details-directions" type="button">
                                 <span>Get Directions</span>
                                 <svg class="discovery-details-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                     <line x1="5" y1="12" x2="19" y2="12"></line>
                                     <polyline points="12 5 19 12 12 19"></polyline>
                                 </svg>
-                            </a>
+                            </button>
                             <button class="station-favorite-toggle discovery-details-favorite"
                                 id="discovery-details-favorite" type="button" data-favorite-toggle
                                 aria-label="Save station to favourites" aria-pressed="false" disabled></button>
                             <button class="discovery-details-report-toggle" id="discovery-report-toggle"
                                 type="button" aria-expanded="false" aria-controls="station-report-modal">
                                 Report issue
+                            </button>
+                            <button class="discovery-details-report-toggle" id="discovery-crowd-report-toggle"
+                                type="button" aria-expanded="false" aria-controls="crowd-report-modal">
+                                Report crowd
                             </button>
                             <span class="discovery-details-source">OpenStreetMap verified</span>
                         </div>
@@ -796,6 +815,115 @@
         </form>
     </dialog>
 
+    <dialog class="station-report-modal crowd-report-modal" id="crowd-report-modal"
+        aria-labelledby="crowd-report-title">
+        <div class="station-report-modal-header">
+            <div>
+                <span class="discovery-kicker">COMMUNITY CROWD REPORT</span>
+                <h2 id="crowd-report-title">Report crowd at this station</h2>
+            </div>
+            <button class="station-report-modal-close" id="crowd-report-close" type="button"
+                aria-label="Close crowd report dialog">&times;</button>
+        </div>
+        <form class="station-report-form crowd-report-form" id="crowd-report-form">
+            <p class="station-report-reference">
+                Station: <strong id="crowd-report-station-name"></strong>
+            </p>
+            <p class="station-report-notice">
+                Recent community reports are displayed when available. When there are no recent reports, crowd information is shown as an estimate.
+            </p>
+            <label for="crowd-report-level">Observed crowd level <span aria-hidden="true">*</span></label>
+            <select id="crowd-report-level" name="crowd_level" required>
+                <option value="" selected disabled>Choose a crowd level</option>
+                <option value="low">Low</option>
+                <option value="moderate">Moderate</option>
+                <option value="high">High</option>
+            </select>
+            <label for="crowd-report-wait-minutes">Actual waiting time <span>(optional, 0-180 minutes)</span></label>
+            <input id="crowd-report-wait-minutes" name="wait_minutes" type="number"
+                min="0" max="180" step="1" inputmode="numeric" placeholder="Leave blank if unknown">
+            <div class="station-report-actions">
+                <button class="station-report-submit" id="crowd-report-submit" type="submit">
+                    Submit crowd report
+                </button>
+                <button class="station-report-cancel" id="crowd-report-cancel" type="button">
+                    Cancel
+                </button>
+            </div>
+            <p class="station-report-status" id="crowd-report-status"
+                role="status" aria-live="polite"></p>
+        </form>
+    </dialog>
+
+    <!-- In-App Google Maps Navigation Modal -->
+    <div class="google-maps-modal-backdrop" id="google-maps-modal-backdrop" hidden>
+        <div class="google-maps-modal" id="google-maps-modal" role="dialog" aria-modal="true" aria-labelledby="gmaps-modal-title">
+            <header class="gmaps-modal-header">
+                <div class="gmaps-modal-header-info">
+                    <div class="gmaps-modal-badges">
+                        <span class="gmaps-modal-kicker">IN-APP NAVIGATION</span>
+                        <span class="gmaps-modal-category" id="gmaps-modal-category">Petrol Station</span>
+                        <span class="station-crowd-badge" id="gmaps-modal-crowd-badge"></span>
+                    </div>
+                    <h2 class="gmaps-modal-title" id="gmaps-modal-title">Station Name</h2>
+                    <p class="gmaps-modal-address" id="gmaps-modal-address">Station Address</p>
+                </div>
+                <button class="gmaps-modal-close" id="gmaps-modal-close" type="button" aria-label="Close navigation">&times;</button>
+            </header>
+
+            <div class="gmaps-modal-controls">
+                <div class="gmaps-modal-modes" role="group" aria-label="Travel mode">
+                    <button class="gmaps-mode-btn is-active" type="button" data-mode="d" aria-pressed="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="7" cy="17" r="2"></circle><circle cx="17" cy="17" r="2"></circle><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11"></path></svg>
+                        <span>Driving</span>
+                    </button>
+                    <button class="gmaps-mode-btn" type="button" data-mode="two-wheeler" aria-pressed="false">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"></circle><circle cx="18.5" cy="17.5" r="3.5"></circle><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5L9 9l3-3 3 4h4"></path></svg>
+                        <span>Two-Wheeler</span>
+                    </button>
+                    <button class="gmaps-mode-btn" type="button" data-mode="r" aria-pressed="false">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="2"></rect><path d="M4 11h16M12 3v8m-4 8l-2 2m12-2l2 2"></path></svg>
+                        <span>Transit</span>
+                    </button>
+                    <button class="gmaps-mode-btn" type="button" data-mode="w" aria-pressed="false">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M13 4a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm-2 4l-2 5 3 3v8h2v-7l-2-2 1-4 3 2v4h2V9l-4-3-3 2z"></path></svg>
+                        <span>Walking</span>
+                    </button>
+                </div>
+                <div class="gmaps-modal-stats">
+                    <span class="gmaps-stat-item" id="gmaps-modal-distance">Calculating route...</span>
+                    <span class="gmaps-stat-divider">&bull;</span>
+                    <span class="gmaps-stat-crowd" id="gmaps-modal-crowd-summary">Low wait time</span>
+                </div>
+            </div>
+
+            <div class="gmaps-modal-body">
+                <div class="gmaps-iframe-container">
+                    <div class="gmaps-iframe-loader" id="gmaps-iframe-loader">
+                        <div class="gmaps-spinner" aria-hidden="true"></div>
+                        <span>Connecting to Google Maps navigation...</span>
+                    </div>
+                    <iframe class="gmaps-iframe" id="gmaps-iframe" title="Google Maps Navigation"
+                        allowfullscreen loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+                </div>
+            </div>
+
+            <footer class="gmaps-modal-footer">
+                <div class="gmaps-modal-footer-note">
+                    <span class="gmaps-live-indicator" aria-hidden="true"></span>
+                    <span>Interactive Google Maps embedded live within Smart Petrol &amp; EV Connect</span>
+                </div>
+                <div class="gmaps-modal-actions">
+                    <a class="gmaps-open-app-btn" id="gmaps-open-app-btn" target="_blank" rel="noopener noreferrer">
+                        <span>Open in Google Maps App</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                    </a>
+                    <button class="gmaps-modal-done-btn" id="gmaps-modal-done-btn" type="button">Close</button>
+                </div>
+            </footer>
+        </div>
+    </div>
+
     <!-- Three.js, Loaders & GSAP Libraries -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -803,9 +931,12 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/supabase-config.js"></script>
 
     <!-- Main JavaScript -->
-    <script src="js/script.js?v=station-scene-optimized-1"></script>
+    <script src="js/native-location.js"></script>
+    <script src="js/script.js?v=gmaps-inapp-crowd-1"></script>
 </body>
 
 </html>

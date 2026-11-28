@@ -1,0 +1,33 @@
+{
+  "name": "smart-petrol-ev-connect",
+  "version": "1.0.0",
+  "description": "A smart, interactive platform to discover nearby petrol pumps and EV charging stations using location-based search, OpenStreetMap, and an immersive 3D experience.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cyberorg2006/smart-petrol-ev-connect.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/cyberorg2006/smart-petrol-ev-connect/issues"
+  },
+  "homepage": "https://github.com/cyberorg2006/smart-petrol-ev-connect#readme",
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/geolocation": "^8.2.6"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "esbuild": "^0.28.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}
